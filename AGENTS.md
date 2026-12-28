@@ -1,0 +1,78 @@
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
+
+# AI 數學家教
+
+This file is the repo's single source of truth for agents.
+
+## Project overview
+
+AI 數學家教 is a Traditional Chinese (zh-TW) web app for guided math tutoring. It is modeled on PenPower's "AI 數學家教王". Students bring a problem, work through it, and get Socratic hints. The tutor does not dump the final answer.
+
+The current app is a landing page shell. Interactive tutoring is not built yet.
+
+## Roadmap
+
+Build these as separate feature slices, each verified on the running app:
+
+1. Photo problem import
+2. Touch and stylus handwriting canvas, plus work-photo analysis
+3. Socratic step-by-step guidance that does not give away answers
+4. Switchable AI models and tutor personas
+5. Mistake notebook with weak-topic analysis
+6. Parent daily and weekly reports
+
+Do not stub these features on the landing page.
+
+## Architecture and code rules
+
+- Use Next.js App Router and strict TypeScript.
+- Keep diffs small. Do not add layers, wrappers, or unused boilerplate.
+- Validate data at system boundaries such as request payloads, environment variables, and model responses.
+- Keep domain logic in pure functions. UI and route handlers stay thin.
+- Store secrets in `.env.local`. Copy `.env.example` and fill in local values. Never commit `.env.local` or real keys.
+- Read the matching guide in `node_modules/next/dist/docs/` before writing Next.js code.
+
+## pstack workflow
+
+- Use `poteto-mode` for pull requests.
+- Run `architect` before new features.
+- Use `principle-fix-root-causes` for bugs.
+- Use `principle-prove-it-works` on the real running app.
+- After interactive feature slices land, add and keep a project verification skill with `create-verification-skill` and `maintain-verification-skill`.
+
+## Commands
+
+Install dependencies with `npm install`.
+
+| Task | Command |
+| --- | --- |
+| Dev server | `npm run dev` |
+| Lint | `npm run lint` |
+| Typecheck | `npm run typecheck` |
+| Production build | `npm run build` |
+| Unit tests | `npm test` |
+| Playwright e2e | `npm run test:e2e` |
+
+Playwright builds and starts the Next.js app through `webServer` in `playwright.config.ts`. Install the Chromium browser once with `npx playwright install chromium`.
+
+## Anti-rules
+
+- Never merge to `main` without explicit approval.
+- Never weaken or skip failing tests.
+- Never commit secrets.
