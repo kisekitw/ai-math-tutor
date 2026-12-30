@@ -28,7 +28,7 @@ export type ProviderResolution =
   | { ok: true; provider: TutorProvider }
   | { ok: false; status: 503; error: string };
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 export function resolveTutorProvider(
   env: NodeJS.ProcessEnv = process.env,
@@ -39,7 +39,8 @@ export function resolveTutorProvider(
 
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (apiKey) {
-    return { ok: true, provider: new GeminiTutorProvider(apiKey) };
+    const model = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+    return { ok: true, provider: new GeminiTutorProvider(apiKey, model) };
   }
 
   return { ok: false, status: 503, error: TUTOR_UNCONFIGURED_MESSAGE };
@@ -116,11 +117,15 @@ export class MockTutorProvider implements TutorProvider {
 }
 
 export class GeminiTutorProvider implements TutorProvider {
-  constructor(private readonly apiKey: string) {}
+  constructor(
+    private readonly apiKey: string,
+    private readonly model: string = DEFAULT_GEMINI_MODEL,
+  ) {}
 
   async importProblem(request: ImportProblemRequest): Promise<ProblemAsset> {
     const raw = await generateGeminiJson({
       apiKey: this.apiKey,
+      model: this.model,
       systemPrompt: IMPORT_SYSTEM_PROMPT,
       userPrompt: buildImportUserPrompt(),
       images: [
@@ -162,6 +167,7 @@ export class GeminiTutorProvider implements TutorProvider {
 
     const raw = await generateGeminiJson({
       apiKey: this.apiKey,
+      model: this.model,
       systemPrompt: SOCRATIC_SYSTEM_PROMPT,
       userPrompt: buildGuideUserPrompt(request),
       images,
@@ -196,6 +202,7 @@ type GeminiImage = {
 
 async function generateGeminiJson(input: {
   apiKey: string;
+  model: string;
   systemPrompt: string;
   userPrompt: string;
   images: GeminiImage[];
@@ -212,7 +219,7 @@ async function generateGeminiJson(input: {
   }
 
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${input.model}:generateContent`,
     {
       method: "POST",
       headers: {
@@ -233,7 +240,14 @@ async function generateGeminiJson(input: {
   );
 
   if (!response.ok) {
-    throw new Error("家教服務暫時無法使用，請稍後再試。");
+    const detail = await readGeminiErrorDetail(response);
+    console.error("Gemini generateContent failed", {
+      model: input.model,
+      status: response.status,
+      statusText: response.statusText,
+      detail,
+    });
+    throw new Error(geminiHttpErrorMessage(response.status, detail));
   }
 
   const payload: unknown = await response.json();
@@ -287,6 +301,53 @@ export function toStudentFacingError(error: unknown, fallback: string): string {
     return error.message;
   }
   return fallback;
+}
+
+function geminiHttpErrorMessage(status: number, detail: string): string {
+  if (
+    status === 401 ||
+    status === 403 ||
+    /API[_ ]KEY_INVALID|API key not valid/i.test(detail)
+  ) {
+    return "Gemini API 金鑰無效或權限不足，請檢查伺服器設定的 GEMINI_API_KEY。";
+  }
+  if (status === 404) {
+    return "指定的 Gemini 模型目前無法使用，請檢查 GEMINI_MODEL 設定。";
+  }
+  if (status === 429) {
+    return "目前 AI 服務請求已達配額上限，請稍後再試。";
+  }
+  if (status === 400) {
+    return "圖片或請求格式無法處理，請換一張清晰的題目圖片再試。";
+  }
+  return `家教服務暫時無法使用，請稍後再試（狀態碼 ${status}）。`;
+}
+
+async function readGeminiErrorDetail(response: Response): Promise<string> {
+  let raw = "";
+  try {
+    raw = await response.text();
+  } catch {
+    return "";
+  }
+
+  try {
+    const payload: unknown = JSON.parse(raw);
+    if (isRecord(payload) && isRecord(payload.error)) {
+      const message =
+        typeof payload.error.message === "string" ? payload.error.message.trim() : "";
+      const status =
+        typeof payload.error.status === "string" ? payload.error.status.trim() : "";
+      const combined = [status, message].filter((part) => part.length > 0).join(": ");
+      if (combined.length > 0) {
+        return combined.slice(0, 300);
+      }
+    }
+  } catch {
+    return raw.trim().slice(0, 300);
+  }
+
+  return raw.trim().slice(0, 300);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

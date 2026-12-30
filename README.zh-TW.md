@@ -78,7 +78,7 @@ Slice 1 已在 `main`。照片匯入、三色畫布、蘇格拉底式 Gemini 引
 
 **三色點點畫布。** 計算紙是有裝訂邊的點點紙。學生可用黑色 `#262320`、藍綠 `#1b6b63`、珊瑚紅 `#e05a3a` 書寫，也可擦掉、復原、清除。每一筆保留自己的墨色。
 
-**蘇格拉底式家教。** 「送出算式給老師」會送出計算紙截圖。快捷按鈕可送出「給我提示」、「舉個例子」、「這題不想了」。家教回覆會標出一個引導問題。即時模式使用 Gemini `gemini-2.5-flash`。`TUTOR_TEST_MODE=1` 改用固定稿的模擬家教。
+**蘇格拉底式家教。** 「送出算式給老師」會送出計算紙截圖。快捷按鈕可送出「給我提示」、「舉個例子」、「這題不想了」。家教回覆會標出一個引導問題。即時模式預設使用 Gemini `gemini-3.5-flash-lite`，可用 `GEMINI_MODEL` 覆寫。`TUTOR_TEST_MODE=1` 改用固定稿的模擬家教。
 
 **課題與成果追蹤。** 匯入後，頁首顯示課題與「解題中」。之後的家教回合若帶回 `suggestedOutcome`，徽章可改成「答對」、「作答錯誤」或「觀念卡關」。
 
@@ -127,6 +127,7 @@ npm run dev
 | --- | --- | --- | --- | --- |
 | `TUTOR_TEST_MODE` | 字串 | 否 | 未設定 | 只有剛好等於 `1` 才選模擬家教。其他值，包括空字串，都會被忽略。 |
 | `GEMINI_API_KEY` | 字串 | 即時模式需要 | 未設定 | 讀取時會去掉前後空白。若 `TUTOR_TEST_MODE` 不是 `1`，且金鑰缺少或空白，`/api/problem/import` 與 `/api/tutor/guide` 回傳 HTTP 503，內容是 `尚未設定家教服務。請在伺服器設定 GEMINI_API_KEY，或啟用 TUTOR_TEST_MODE=1。` |
+| `GEMINI_MODEL` | 字串 | 否 | `gemini-3.5-flash-lite` | 讀取時會去掉前後空白。空白值會沿用預設模型。 |
 
 若 `TUTOR_TEST_MODE=1`，即使設了 `GEMINI_API_KEY`，仍走模擬家教。
 
@@ -146,7 +147,7 @@ flowchart LR
   guideRoute --> schema
   schema --> provider{TUTOR_TEST_MODE=1?}
   provider -->|是| mock[模擬家教]
-  provider -->|否| gemini[Gemini gemini-2.5-flash]
+  provider -->|否| gemini[Gemini gemini-3.5-flash-lite]
   mock --> response[蘇格拉底式回合回覆]
   gemini --> response
   response --> reducer[工作區狀態 reducer]
