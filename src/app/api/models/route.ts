@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { listAvailableModels } from "@/lib/tutor/provider";
+import { listAvailableModels } from "@/features/solving-workspace/server";
 
 export async function GET() {
   await connection();

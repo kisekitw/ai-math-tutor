@@ -121,7 +121,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ## Configuration and environment variables
 
-`src/lib/tutor/provider.ts` reads these names. Copy [`.env.example`](./.env.example) to `.env.local` for local runs.
+`src/features/solving-workspace/infrastructure/providers.ts` reads these names. Copy [`.env.example`](./.env.example) to `.env.local` for local runs.
 
 | Variable | Type | Required | Default | Behavior when unset |
 | --- | --- | --- | --- | --- |
@@ -163,8 +163,12 @@ src/app/                  App Router pages and API routes
   layout.tsx              zh-TW shell and Noto Sans TC
   page.tsx                mounts TutorWorkspace
   globals.css             notebook theme tokens
-src/components/           TutorWorkspace and HandwritingCanvas
-src/lib/tutor/            types, schema, prompts, provider, reducer
+src/features/             screaming architecture by tutoring capability
+  shared/domain/          shared types and parsers
+  problem-import/         crop geometry, import schema, cropper UI
+  tutor-settings/         grade, persona, model settings
+  learning-center/        saved sessions and list filters
+  solving-workspace/      reducer, prompts, providers, canvas
 e2e/                      Playwright specs and problem.png fixture
 .cursor/skills/verify-ai-math-tutor/  browser verification skill
 docs/assets/              light and dark logos
@@ -173,7 +177,7 @@ docs/screenshots/         production UI captures
 
 ### API endpoints
 
-Both routes accept `Content-Type: application/json`. Image fields are data URLs. Decoded image bytes must be at most 5MB (`MAX_IMAGE_BYTES` in `src/lib/tutor/schema.ts`). Allowed MIME types are `image/png`, `image/jpeg`, and `image/webp`.
+Both routes accept `Content-Type: application/json`. Image fields are data URLs. Decoded image bytes must be at most 5MB (`MAX_IMAGE_BYTES` in `src/features/shared/domain/image.ts`). Allowed MIME types are `image/png`, `image/jpeg`, and `image/webp`.
 
 #### `POST /api/problem/import`
 
@@ -300,11 +304,11 @@ Before you open a pull request:
 
 ## Security and privacy
 
-`GEMINI_API_KEY` is read only in `src/lib/tutor/provider.ts`. The API routes import that module. Client components do not read the key.
+`GEMINI_API_KEY` is read only in `src/features/solving-workspace/infrastructure/providers.ts`. The API routes import that factory through `src/features/solving-workspace/server.ts`. Client components do not read the key.
 
 [`.gitignore`](./.gitignore) ignores `.env*` except `.env.example`. Do not commit `.env.local`.
 
-The workspace checks MIME type and the 5MB limit before upload. The API routes run the same checks again in `src/lib/tutor/schema.ts`.
+The workspace checks MIME type and the 5MB limit before upload. The API routes run the same checks again in `src/features/shared/domain/image.ts` and the feature schema parsers.
 
 Slice 1 has no database and no login. The session lives in the browser reducer. The server does not store student names or other profile fields. In live mode the import route sends the problem image to Gemini, and the guide route sends the problem image plus an optional canvas PNG.
 

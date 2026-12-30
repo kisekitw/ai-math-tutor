@@ -121,7 +121,7 @@ npm run dev
 
 ## 設定與環境變數
 
-`src/lib/tutor/provider.ts` 讀取下列名稱。本機執行時，把 [`.env.example`](./.env.example) 複製成 `.env.local`。
+`src/features/solving-workspace/infrastructure/providers.ts` 讀取下列名稱。本機執行時，把 [`.env.example`](./.env.example) 複製成 `.env.local`。
 
 | 變數 | 型別 | 是否必填 | 預設 | 未設定時的行為 |
 | --- | --- | --- | --- | --- |
@@ -163,8 +163,12 @@ src/app/                  App Router 頁面與 API 路由
   layout.tsx              zh-TW 外框與 Noto Sans TC
   page.tsx                掛上 TutorWorkspace
   globals.css             筆記本主題色票
-src/components/           TutorWorkspace 與 HandwritingCanvas
-src/lib/tutor/            型別、結構、提示詞、提供者、reducer
+src/features/             依家教能力切分的尖叫架構
+  shared/domain/          共用型別與解析
+  problem-import/         裁切幾何、匯入結構、裁切畫面
+  tutor-settings/         年級、風格、模型設定
+  learning-center/        已存題目與列表篩選
+  solving-workspace/      reducer、提示詞、提供者、計算紙
 e2e/                      Playwright 規格與 problem.png 樣本
 .cursor/skills/verify-ai-math-tutor/  瀏覽器驗證技能
 docs/assets/              淺色與深色標誌
@@ -173,7 +177,7 @@ docs/screenshots/         正式建置的畫面截圖
 
 ### API 端點
 
-兩條路由都接受 `Content-Type: application/json`。圖片欄位是 data URL。解碼後的圖片位元組最多 5MB（`src/lib/tutor/schema.ts` 的 `MAX_IMAGE_BYTES`）。允許的 MIME 類型是 `image/png`、`image/jpeg`、`image/webp`。
+兩條路由都接受 `Content-Type: application/json`。圖片欄位是 data URL。解碼後的圖片位元組最多 5MB（`src/features/shared/domain/image.ts` 的 `MAX_IMAGE_BYTES`）。允許的 MIME 類型是 `image/png`、`image/jpeg`、`image/webp`。
 
 #### `POST /api/problem/import`
 
@@ -300,11 +304,11 @@ docs/screenshots/         正式建置的畫面截圖
 
 ## 安全與隱私
 
-`GEMINI_API_KEY` 只在 `src/lib/tutor/provider.ts` 讀取。API 路由匯入這個模組。用戶端元件不讀這把金鑰。
+`GEMINI_API_KEY` 只在 `src/features/solving-workspace/infrastructure/providers.ts` 讀取。API 路由透過 `src/features/solving-workspace/server.ts` 匯入這個工廠。用戶端元件不讀這把金鑰。
 
 [`.gitignore`](./.gitignore) 忽略 `.env*`，但保留 `.env.example`。不要提交 `.env.local`。
 
-工作區在上傳前檢查 MIME 類型與 5MB 上限。API 路由在 `src/lib/tutor/schema.ts` 再檢查一次。
+工作區在上傳前檢查 MIME 類型與 5MB 上限。API 路由在 `src/features/shared/domain/image.ts` 與各功能的結構解析再檢查一次。
 
 Slice 1 沒有資料庫，也沒有登入。工作階段活在瀏覽器的 reducer。伺服器不保存學生姓名或其他個人欄位。即時模式下，匯入路由會把題目圖片送給 Gemini，引導路由會把題目圖片與可選的計算紙 PNG 送給 Gemini。
 

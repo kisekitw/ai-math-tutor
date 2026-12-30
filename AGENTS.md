@@ -43,6 +43,12 @@ Do not stub these features on the landing page.
 
 - Use Next.js App Router and strict TypeScript.
 - Keep diffs small. Do not add layers, wrappers, or unused boilerplate.
+- Put product code under `src/features/`. Name folders after the student-facing capability: `problem-import`, `tutor-settings`, `learning-center`, `solving-workspace`, plus `shared`.
+- Inside a feature, create only the layers that feature needs: `domain/`, `application/`, `infrastructure/`, `ui/`, and a public `index.ts`. Do not add an empty layer.
+- Keep `src/features/**/domain/**` free of React, Next.js, `fetch`, DOM, `localStorage`, and `process.env`.
+- Keep server-only provider factories in `src/features/solving-workspace/server.ts`. Client code must not import that file.
+- Cross-feature imports go through `@/features/<feature>` or `@/features/shared/domain`. Do not deep-import another feature's `domain`, `application`, `infrastructure`, or `ui` folders.
+- `npm run lint` enforces those boundaries. A forbidden import fails lint.
 - Validate data at system boundaries such as request payloads, environment variables, and model responses.
 - Keep domain logic in pure functions. UI and route handlers stay thin.
 - Store secrets in `.env.local`. Copy `.env.example` and fill in local values. Never commit `.env.local` or real keys.
@@ -67,7 +73,10 @@ Install dependencies with `npm install`.
 | Typecheck | `npm run typecheck` |
 | Production build | `npm run build` |
 | Unit tests | `npm test` |
+| Mutation tests | `npm run test:mutation` |
 | Playwright e2e | `npm run test:e2e` |
+
+`npm run test:mutation` runs StrykerJS against `src/features/**/domain/**/*.ts`. The mutation score must stay at or above `80`, the `thresholds.break` value in `stryker.config.mjs`.
 
 Playwright builds and starts the Next.js app through `webServer` in `playwright.config.ts`. Install the Chromium browser once with `npx playwright install chromium`.
 
