@@ -15,10 +15,16 @@ import {
   HandwritingCanvas,
   type HandwritingCanvasHandle,
 } from "@/components/HandwritingCanvas";
+import { ImageCropper } from "@/components/ImageCropper";
+import { LearningCenter } from "@/components/LearningCenter";
+import { cropImageToDataUrl } from "@/lib/tutor/crop";
 import { formatTutorTurnText } from "@/lib/tutor/prompts";
 import {
+  activeSession,
+  adjacentSessionId,
   initialWorkspaceState,
   outcomeLabel,
+  sessionPosition,
   workspaceReducer,
 } from "@/lib/tutor/reducer";
 import {
@@ -29,7 +35,15 @@ import {
   parseProblemAsset,
   parseSocraticGuidance,
 } from "@/lib/tutor/schema";
-import type { ProblemAsset, ProblemOutcome, TutorTurn } from "@/lib/tutor/types";
+import { loadSessions, saveSessions } from "@/lib/tutor/storage";
+import type {
+  ImageMimeType,
+  ProblemAsset,
+  ProblemOutcome,
+  ProblemSourceKind,
+  SavedProblemSession,
+  TutorTurn,
+} from "@/lib/tutor/types";
 
 const QUICK_CHIPS = ["給我提示", "舉個例子", "這題不想了"] as const;
 
@@ -49,6 +63,7 @@ export function TutorWorkspace() {
   const guideAbortRef = useRef<AbortController | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatScrollerRef = useRef<HTMLDivElement | null>(null);
+  const hydratedRef = useRef(false);
 
   function resetLocalUi() {
     setProblemOpen(false);
@@ -56,15 +71,39 @@ export function TutorWorkspace() {
     setMobileTab("paper");
   }
 
-  function beginNewSession() {
+  function abortGuide() {
     guideAbortRef.current?.abort();
     guideAbortRef.current = null;
-    sessionIdRef.current = null;
-    resetLocalUi();
   }
 
-  const turnCount = state.phase === "ready" ? state.turns.length : 0;
-  const pending = state.phase === "ready" ? state.pending : false;
+  const session = activeSession(state);
+  const turnCount = session?.turns.length ?? 0;
+  const pending = state.view === "ready" ? state.pending : false;
+
+  useEffect(() => {
+    if (!hydratedRef.current) {
+      return;
+    }
+    const result = saveSessions(state.sessions);
+    if (result.ok && result.trimmed) {
+      dispatch({ type: "sessions_replaced", sessions: result.sessions });
+    }
+    if (result.warning) {
+      dispatch({ type: "storage_warning", warning: result.warning });
+    }
+  }, [state.sessions]);
+
+  useEffect(() => {
+    dispatch({ type: "sessions_hydrated", sessions: loadSessions() });
+    hydratedRef.current = true;
+    return () => {
+      hydratedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    sessionIdRef.current = session?.id ?? null;
+  }, [session?.id]);
 
   useEffect(() => {
     const scroller = chatScrollerRef.current;
@@ -73,7 +112,7 @@ export function TutorWorkspace() {
     }
     scroller.scrollTop = scroller.scrollHeight;
     chatEndRef.current?.scrollIntoView({ block: "end" });
-  }, [turnCount, pending, problemOpen, mobileTab]);
+  }, [turnCount, pending, problemOpen, mobileTab, session?.id]);
 
   useEffect(() => {
     const scroller = chatScrollerRef.current;
@@ -89,9 +128,9 @@ export function TutorWorkspace() {
     });
     observer.observe(scroller);
     return () => observer.disconnect();
-  }, [state.phase]);
+  }, [state.view]);
 
-  async function importFile(file: File) {
+  async function chooseFile(file: File) {
     const mimeType = normalizeMimeType(file.type);
     if (!mimeType) {
       dispatch({ type: "import_failed", error: IMAGE_MIME_MESSAGE });
@@ -103,7 +142,15 @@ export function TutorWorkspace() {
     }
 
     const imageDataUrl = await readFileAsDataUrl(file);
-    dispatch({ type: "import_started", previewUrl: imageDataUrl });
+    dispatch({ type: "crop_started", imageDataUrl, mimeType });
+  }
+
+  async function importPreparedImage(
+    imageDataUrl: string,
+    mimeType: ImageMimeType,
+    sourceKind: ProblemSourceKind,
+  ) {
+    dispatch({ type: "import_started", previewUrl: imageDataUrl, sourceKind });
 
     try {
       const response = await fetch("/api/problem/import", {
@@ -128,21 +175,54 @@ export function TutorWorkspace() {
         dispatch({ type: "import_failed", error: problem.error });
         return;
       }
-      const sessionId = crypto.randomUUID();
-      sessionIdRef.current = sessionId;
-      resetLocalUi();
-      dispatch({
-        type: "import_succeeded",
+      const now = new Date().toISOString();
+      const nextSession: SavedProblemSession = {
+        id: crypto.randomUUID(),
+        sourceKind,
         problem: problem.value,
-        sessionId,
-      });
+        turns: [],
+        outcome: "in_progress",
+        createdAt: now,
+        updatedAt: now,
+      };
+      abortGuide();
+      resetLocalUi();
+      dispatch({ type: "import_succeeded", session: nextSession });
     } catch {
       dispatch({ type: "import_failed", error: "題目匯入失敗，請再試一次。" });
     }
   }
 
+  async function confirmCrop(useFullImage: boolean) {
+    if (state.view !== "cropping") {
+      return;
+    }
+    const { draft: cropDraft } = state;
+    try {
+      if (useFullImage) {
+        await importPreparedImage(
+          cropDraft.imageDataUrl,
+          cropDraft.mimeType,
+          cropDraft.sourceKind,
+        );
+        return;
+      }
+      const cropped = await cropImageToDataUrl(
+        cropDraft.imageDataUrl,
+        cropDraft.cropRect,
+      );
+      await importPreparedImage(
+        cropped.imageDataUrl,
+        cropped.mimeType,
+        cropDraft.sourceKind,
+      );
+    } catch {
+      dispatch({ type: "import_failed", error: "題目裁切失敗，請再試一次。" });
+    }
+  }
+
   async function sendGuide(studentText: string, includeCanvas: boolean) {
-    if (state.phase !== "ready" || state.pending) {
+    if (state.view !== "ready" || state.pending || !session) {
       return;
     }
 
@@ -169,7 +249,7 @@ export function TutorWorkspace() {
     setDraft("");
     setMobileTab("chat");
 
-    const sessionId = state.sessionId;
+    const sessionId = session.id;
     guideAbortRef.current?.abort();
     const abort = new AbortController();
     guideAbortRef.current = abort;
@@ -180,8 +260,8 @@ export function TutorWorkspace() {
         headers: { "Content-Type": "application/json" },
         signal: abort.signal,
         body: JSON.stringify({
-          problem: state.problem,
-          turns: state.turns,
+          problem: session.problem,
+          turns: session.turns,
           studentText: studentTurn.text,
           canvasSnapshotDataUrl,
         }),
@@ -232,7 +312,7 @@ export function TutorWorkspace() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (file) {
-      void importFile(file);
+      void chooseFile(file);
     }
   }
 
@@ -240,11 +320,41 @@ export function TutorWorkspace() {
     event.preventDefault();
     const file = event.dataTransfer.files[0];
     if (file) {
-      void importFile(file);
+      void chooseFile(file);
     }
   }
 
-  const ready = state.phase === "ready" ? state : null;
+  function openSession(sessionId: string) {
+    abortGuide();
+    resetLocalUi();
+    dispatch({ type: "open_session", sessionId });
+  }
+
+  function goToCenter() {
+    abortGuide();
+    resetLocalUi();
+    dispatch({ type: "go_to_center" });
+  }
+
+  function switchSession(delta: -1 | 1) {
+    if (state.view !== "ready") {
+      return;
+    }
+    const nextId = adjacentSessionId(
+      state.sessions,
+      state.activeSessionId,
+      delta,
+    );
+    if (nextId) {
+      openSession(nextId);
+    }
+  }
+
+  const ready = state.view === "ready" ? state : null;
+  const position =
+    ready && session
+      ? sessionPosition(state.sessions, session.id)
+      : null;
 
   return (
     <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-[var(--ground)] text-[var(--ink)]">
@@ -253,30 +363,75 @@ export function TutorWorkspace() {
           <h1 className="order-1 mr-auto text-base font-medium text-[var(--accent)]">
             AI 數學家教
           </h1>
-          {ready ? (
+          {ready && session && position ? (
             <>
               <div className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 md:order-2 md:ml-auto md:w-auto">
+                <button
+                  type="button"
+                  onClick={goToCenter}
+                  className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
+                >
+                  ← 學習中心
+                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="上一題"
+                    title="上一題"
+                    disabled={position.index <= 1}
+                    onClick={() => switchSession(-1)}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-sm disabled:opacity-40"
+                  >
+                    {"<"}
+                  </button>
+                  <p className="min-w-20 px-1 text-center text-sm">
+                    第 {position.index} / {position.total} 題
+                  </p>
+                  <button
+                    type="button"
+                    aria-label="下一題"
+                    title="下一題"
+                    disabled={position.index >= position.total}
+                    onClick={() => switchSession(1)}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-sm disabled:opacity-40"
+                  >
+                    {">"}
+                  </button>
+                </div>
                 <span className="topic-sticker px-2.5 py-1 text-sm">
-                  {ready.problem.topic}
+                  {session.problem.topic}
                 </span>
-                <OutcomeBadge outcome={ready.outcome} />
+                <OutcomeBadge outcome={session.outcome} />
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  beginNewSession();
-                  dispatch({ type: "reset" });
-                }}
-                className="order-2 inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm md:order-3"
-              >
-                換題目
-              </button>
             </>
           ) : null}
         </div>
       </header>
 
-      {state.phase === "empty" || state.phase === "importing" ? (
+      {state.view === "cropping" ? (
+        <ImageCropper
+          imageDataUrl={state.draft.imageDataUrl}
+          cropRect={state.draft.cropRect}
+          sourceKind={state.draft.sourceKind}
+          onCropRectChange={(cropRect) =>
+            dispatch({ type: "crop_rect_changed", cropRect })
+          }
+          onSourceKindChange={(sourceKind) =>
+            dispatch({ type: "source_kind_changed", sourceKind })
+          }
+          onConfirm={() => void confirmCrop(false)}
+          onUseFullImage={() => void confirmCrop(true)}
+          onCancel={() => dispatch({ type: "crop_cancelled" })}
+        />
+      ) : null}
+
+      {state.view === "importing" ? (
+        <main className="flex flex-1 items-center justify-center px-4 py-8">
+          <p className="text-[var(--accent)]">正在辨識題目…</p>
+        </main>
+      ) : null}
+
+      {state.view === "center" && state.sessions.length === 0 ? (
         <main className="flex flex-1 items-center justify-center px-4 py-8">
           <div
             className="washi-upload w-full max-w-lg rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center"
@@ -287,10 +442,7 @@ export function TutorWorkspace() {
             <p className="mt-3 text-[var(--ink-soft)]">
               支援 JPG、PNG，最大 5MB
             </p>
-            {state.phase === "importing" ? (
-              <p className="mt-6 text-[var(--accent)]">正在辨識題目…</p>
-            ) : null}
-            {state.phase === "empty" && state.error ? (
+            {state.error ? (
               <p className="mt-4 text-[var(--bad)]" role="alert">
                 {state.error}
               </p>
@@ -331,15 +483,39 @@ export function TutorWorkspace() {
             />
           </div>
         </main>
-      ) : (
+      ) : null}
+
+      {state.view === "center" && state.sessions.length > 0 ? (
+        <LearningCenter
+          sessions={state.sessions}
+          filter={state.filter}
+          error={state.error}
+          storageWarning={state.storageWarning}
+          cameraInputId={cameraInputId}
+          fileInputId={fileInputId}
+          cameraInputRef={cameraInputRef}
+          fileInputRef={fileInputRef}
+          onFilterChange={(filter) =>
+            dispatch({ type: "filter_changed", filter })
+          }
+          onOpenSession={openSession}
+          onDeleteSession={(sessionId) =>
+            dispatch({ type: "delete_session", sessionId })
+          }
+          onPickCamera={() => cameraInputRef.current?.click()}
+          onPickFile={() => fileInputRef.current?.click()}
+          onFileChange={onFileChange}
+          onDrop={onDrop}
+        />
+      ) : null}
+
+      {ready && session ? (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {ready ? (
-            <ProblemBar
-              problem={ready.problem}
-              open={problemOpen}
-              onToggle={() => setProblemOpen((open) => !open)}
-            />
-          ) : null}
+          <ProblemBar
+            problem={session.problem}
+            open={problemOpen}
+            onToggle={() => setProblemOpen((open) => !open)}
+          />
           <div className="flex gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 md:hidden">
             <TabButton
               selected={mobileTab === "paper"}
@@ -362,10 +538,10 @@ export function TutorWorkspace() {
               }`}
             >
               <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4">
-                <HandwritingCanvas ref={canvasRef} />
+                <HandwritingCanvas key={session.id} ref={canvasRef} />
                 <button
                   type="button"
-                  disabled={ready?.pending}
+                  disabled={ready.pending}
                   onClick={() => void sendGuide("", true)}
                   className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
                 >
@@ -387,12 +563,12 @@ export function TutorWorkspace() {
                 data-testid="chat-scroller"
                 className="lined-paper flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
               >
-                {ready && ready.turns.length === 0 ? (
+                {session.turns.length === 0 ? (
                   <p className="text-sm leading-6 text-[var(--ink-soft)]">
                     先在計算紙寫下步驟，再送給老師。老師會先肯定你做對的地方，再問你一個問題。
                   </p>
                 ) : null}
-                {ready?.turns.map((turn) => (
+                {session.turns.map((turn) => (
                   <article
                     key={turn.id}
                     className={`max-w-[95%] rounded-[10px] px-3 py-2 text-sm leading-6 ${
@@ -404,10 +580,10 @@ export function TutorWorkspace() {
                     <TutorTurnBody turn={turn} />
                   </article>
                 ))}
-                {ready?.pending ? (
+                {ready.pending ? (
                   <p className="text-sm text-[var(--ink-soft)]">老師正在看你的步驟…</p>
                 ) : null}
-                {ready?.error ? (
+                {ready.error ? (
                   <p className="text-sm text-[var(--bad)]" role="alert">
                     {ready.error}
                   </p>
@@ -420,7 +596,7 @@ export function TutorWorkspace() {
                     <button
                       key={chip}
                       type="button"
-                      disabled={ready?.pending}
+                      disabled={ready.pending}
                       onClick={() => void sendGuide(chip, false)}
                       className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm disabled:opacity-60"
                     >
@@ -447,7 +623,7 @@ export function TutorWorkspace() {
                   />
                   <button
                     type="submit"
-                    disabled={ready?.pending}
+                    disabled={ready.pending}
                     className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
                   >
                     送出
@@ -457,7 +633,7 @@ export function TutorWorkspace() {
             </section>
           </div>
         </main>
-      )}
+      ) : null}
     </div>
   );
 }
