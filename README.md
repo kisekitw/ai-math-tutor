@@ -78,7 +78,7 @@ Slice 1 is on `main`. Photo import, the three-color canvas, Socratic Gemini guid
 
 **Three-color dotted canvas.** The calculation sheet is dotted paper with a notebook margin. The student can draw with black `#262320`, teal `#1b6b63`, or coral `#e05a3a`, then erase, undo, or clear. Each stroke keeps its own ink color.
 
-**Socratic tutor.** 送出算式給老師 sends the canvas snapshot. Quick chips send 給我提示, 舉個例子, or 這題不想了. The tutor reply highlights one guiding question. Live mode uses Gemini `gemini-2.5-flash`. `TUTOR_TEST_MODE=1` uses a deterministic mock tutor.
+**Socratic tutor.** 送出算式給老師 sends the canvas snapshot. Quick chips send 給我提示, 舉個例子, or 這題不想了. The tutor reply highlights one guiding question. Live mode uses Gemini `gemini-3.5-flash-lite` unless `GEMINI_MODEL` is set. `TUTOR_TEST_MODE=1` uses a deterministic mock tutor.
 
 **Topic and outcome tracking.** After import, the header shows the topic and 解題中. A later tutor turn can set 答對, 作答錯誤, or 觀念卡關 when the model returns `suggestedOutcome`.
 
@@ -127,6 +127,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | --- | --- | --- | --- | --- |
 | `TUTOR_TEST_MODE` | string | No | unset | Only the exact value `1` selects the mock tutor. Any other value, including empty, is ignored. |
 | `GEMINI_API_KEY` | string | Yes for live mode | unset | The value is trimmed. If `TUTOR_TEST_MODE` is not `1` and the key is missing or blank, `/api/problem/import` and `/api/tutor/guide` return HTTP 503 with `尚未設定家教服務。請在伺服器設定 GEMINI_API_KEY，或啟用 TUTOR_TEST_MODE=1。` |
+| `GEMINI_MODEL` | string | No | `gemini-3.5-flash-lite` | The value is trimmed. A blank value keeps the default model. |
 
 If `TUTOR_TEST_MODE=1`, the mock tutor runs even when `GEMINI_API_KEY` is set.
 
@@ -146,7 +147,7 @@ flowchart LR
   guideRoute --> schema
   schema --> provider{TUTOR_TEST_MODE=1?}
   provider -->|yes| mock[Mock tutor]
-  provider -->|no| gemini[Gemini gemini-2.5-flash]
+  provider -->|no| gemini[Gemini gemini-3.5-flash-lite]
   mock --> response[Socratic turn response]
   gemini --> response
   response --> reducer[Workspace state reducer]

@@ -139,7 +139,10 @@ describe("GeminiTutorProvider", () => {
     const fetchMock = vi.fn().mockResolvedValue(geminiSuccessResponse());
     vi.stubGlobal("fetch", fetchMock);
 
-    const resolved = resolveTutorProvider({ GEMINI_API_KEY: TEST_API_KEY });
+    const resolved = resolveTutorProvider({
+      NODE_ENV: "test",
+      GEMINI_API_KEY: TEST_API_KEY,
+    });
     expect(resolved.ok).toBe(true);
     if (!resolved.ok) {
       return;
@@ -154,6 +157,7 @@ describe("GeminiTutorProvider", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const resolved = resolveTutorProvider({
+      NODE_ENV: "test",
       GEMINI_API_KEY: TEST_API_KEY,
       GEMINI_MODEL: "  gemini-3.8-flash  ",
     });
@@ -221,10 +225,30 @@ describe("GeminiTutorProvider", () => {
         model: "gemini-3.5-flash-lite",
         status,
         statusText,
-        detail: `Gemini rejected the request with ${status}`,
+        detail: `${statusText.toUpperCase().replaceAll(" ", "_")}: Gemini rejected the request with ${status}`,
       });
       expect(JSON.stringify(logged)).not.toContain(TEST_API_KEY);
       expect(JSON.stringify(logged)).not.toContain("x-goog-api-key");
     },
   );
+
+  test("maps Gemini API_KEY_INVALID on HTTP 400 to the key error", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      geminiErrorResponse(400, "Bad Request", {
+        error: {
+          code: 400,
+          message: "API key not valid. Please pass a valid API key.",
+          status: "INVALID_ARGUMENT",
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const provider = new GeminiTutorProvider(TEST_API_KEY);
+    await expect(provider.importProblem(importRequest)).rejects.toThrow(
+      "Gemini API 金鑰無效或權限不足，請檢查伺服器設定的 GEMINI_API_KEY。",
+    );
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(TEST_API_KEY);
+  });
 });
