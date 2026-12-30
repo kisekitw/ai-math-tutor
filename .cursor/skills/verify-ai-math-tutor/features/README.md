@@ -1,6 +1,6 @@
 # AI 數學家教 verification map
 
-This directory is the maintained source for verifying user-facing Slice 1 and Slice 2 behavior.
+This directory is the maintained source for verifying user-facing Slice 1, Slice 2, and Slice 3 behavior.
 
 ## Baseline preconditions
 
@@ -25,3 +25,4 @@ This directory is the maintained source for verifying user-facing Slice 1 and Sl
 - [Import a problem](./import-problem.md) covers photo or file import, the cropper, and the collapsed problem bar.
 - [Handwrite and ask the tutor](./socratic-guidance.md) covers the canvas, Socratic reply, and outcome badge.
 - [Learning center, cropper, and problem switcher](./learning-center.md) covers homework or exam tags, saved problems, and switching.
+- [AI settings, personas, models, and math-focus guardrail](./ai-settings.md) covers grade, guidance mode, persona, model switching, opening greetings, and off-topic chat.

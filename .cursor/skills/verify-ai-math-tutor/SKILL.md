@@ -1,6 +1,6 @@
 ---
 name: verify-ai-math-tutor
-description: Drive the AI 數學家教 web app in a browser, crop and import a math problem, write on the canvas, switch saved problems, and capture Socratic tutor proof. Use when verifying Slice 1 or Slice 2 tutoring behavior.
+description: Drive the AI 數學家教 web app in a browser, crop and import a math problem, write on the canvas, change AI settings, and capture Socratic tutor proof. Use when verifying Slice 1, Slice 2, or Slice 3 tutoring behavior.
 ---
 
 # Verify AI 數學家教
@@ -18,7 +18,7 @@ TUTOR_TEST_MODE=1 npm run start
 
 Ready when `http://127.0.0.1:3000/` returns the empty workspace heading `拍下或上傳數學題`.
 
-`TUTOR_TEST_MODE=1` selects the deterministic mock tutor. Do not set a real `GEMINI_API_KEY` for this verification path.
+`TUTOR_TEST_MODE=1` selects the deterministic mock tutor and three mock models. Do not set a real `GEMINI_API_KEY` for this verification path.
 
 Teardown: stop the `next start` process this run launched. Do not kill unrelated Node processes.
 
@@ -27,9 +27,10 @@ Teardown: stop the `next start` process this run launched. Do not kill unrelated
 ```bash
 curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:3000/
 curl -s -X POST http://127.0.0.1:3000/api/problem/import -H "Content-Type: application/json" -d "{}"
+curl -s http://127.0.0.1:3000/api/models
 ```
 
-The home page must return `200`. The empty import POST must return `400` with a Traditional Chinese error, not `503`. A `503` means `TUTOR_TEST_MODE` is not `1`.
+The home page must return `200`. The empty import POST must return `400` with a Traditional Chinese error, not `503`. A `503` means `TUTOR_TEST_MODE` is not `1`. `/api/models` must return `mock-gemini`, `mock-openai`, and `mock-anthropic`, and must not include API keys.
 
 ## Drive
 
@@ -42,22 +43,26 @@ npx playwright test e2e/tutor-slice1.spec.ts e2e/tutor-slice2.spec.ts e2e/tutor-
 Manual journey:
 
 1. Open `/`.
-2. Upload `e2e/fixtures/problem.png` or `e2e/fixtures/elementary-worksheet.jpg` through the hidden file input `problem-file-input`, or choose `選擇圖片`.
-3. Confirm the cropper heading `框選這一題`. Choose `試卷`, then `框選這題並開始` or `直接用整張`. For the worksheet photo, drag the four corner handles so the box covers one problem, such as problem 8.
-4. Confirm topic `一元一次方程式` and badge `解題中`.
-5. Confirm `展開題目` is visible and the problem image is hidden.
-6. Draw on `手寫計算紙`. Optionally choose `珊瑚紅筆` and confirm the stroke is coral.
-7. Choose `送出算式給老師`.
-8. Confirm the tutor reply affirms the student and asks a highlighted guiding question, and does not include `x = 4`.
-9. Choose `給我提示` and `舉個例子`. Confirm those replies still hide `x = 4`.
-10. Choose `這題不想了`. Confirm the reply shows the worked steps, `x = 4`, and the badge `觀念卡關`.
-11. Choose `← 學習中心`. Confirm the saved card shows `試卷` or `作業`.
-12. Import a second problem. Confirm `<` `第 2 / 2 題` `>`. Switch back and confirm the first problem keeps its turns and a clean canvas.
-13. Reload `/`. Confirm `學習中心` still lists the saved problems.
+2. Choose `AI 設定`. Change `年級` from `國小六年級` to `國中一年級`, choose `挑戰模式`, `開心果同學`, and `ChatGPT (GPT-4o)`. Close the dialog, reload `/`, and confirm those choices persist.
+3. Upload `e2e/fixtures/problem.png` or `e2e/fixtures/elementary-worksheet.jpg` through the hidden file input `problem-file-input`, or choose `選擇圖片`.
+4. Confirm the cropper heading `框選這一題`. Choose `試卷`, then `框選這題並開始` or `直接用整張`. For the worksheet photo, drag the four corner handles so the box covers one problem, such as problem 8.
+5. Confirm topic `一元一次方程式` and badge `解題中`.
+6. Confirm the tutor pane shows a persona opening greeting for the imported topic, and that the reply does not include `x = 4`.
+7. Confirm `展開題目` is visible and the problem image is hidden.
+8. Draw on `手寫計算紙`. Optionally choose `珊瑚紅筆` and confirm the stroke is coral.
+9. Choose `送出算式給老師`.
+10. Confirm the tutor reply affirms the student and asks a highlighted guiding question, and does not include `x = 4`.
+11. Type `你喜歡看什麼動漫？` and choose `送出`. Confirm the tutor declines the off-topic chat, stays on the math problem, and still hides `x = 4`.
+12. Switch `AI 聊天風格` and `AI 模型` from the solving pane. Confirm the next tutor reply still hides `x = 4`.
+13. Choose `給我提示` and `舉個例子`. Confirm those replies still hide `x = 4`.
+14. Choose `這題不想了`. Confirm the reply shows the worked steps, `x = 4`, and the badge `觀念卡關`.
+15. Choose `← 學習中心`. Confirm the saved card shows `試卷` or `作業`.
+16. Import a second problem. Confirm `<` `第 2 / 2 題` `>`. Switch back and confirm the first problem keeps its turns and a clean canvas.
+17. Reload `/`. Confirm `學習中心` still lists the saved problems.
 
 ## Evidence
 
-Save screenshots of the cropper on desktop and mobile, the learning center with two saved problems, and the mobile problem switcher. For the real worksheet, save the cropper framing one problem, the `試卷` card, and the expanded cropped problem. Save the Slice 1 and Slice 2 Playwright videos. Proof is the visible tutor reply, outcome badge, cropper, and learning center list, not a network log alone.
+Save screenshots of the cropper on desktop and mobile, the learning center with two saved problems, the mobile problem switcher, the AI settings dialog on desktop and mobile, and the solving view with the inline persona and model switcher plus the guardrail reply. For the real worksheet, save the cropper framing one problem, the `試卷` card, and the expanded cropped problem. Save the Slice 1, Slice 2, and Slice 3 Playwright videos. Proof is the visible tutor reply, outcome badge, cropper, learning center list, persisted settings, opening greeting, and guardrail reply, not a network log alone.
 
 ## Cleanup
 
