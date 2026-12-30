@@ -1,4 +1,12 @@
-import type { GuideRequest, ProblemAsset } from "./types";
+import { DEFAULT_TUTOR_SETTINGS, gradeLabel } from "./settings";
+import type {
+  GradeLevel,
+  GuideRequest,
+  GuidanceMode,
+  ProblemAsset,
+  TutorPersona,
+  TutorSettings,
+} from "./types";
 
 export const SOCRATIC_SYSTEM_PROMPT = `你是坐在學生旁邊的台灣數學家教。用繁體中文說話。
 一律用「你」直接對學生說話，語氣溫和，像平常在台灣跟學生講話。
@@ -38,6 +46,65 @@ export function buildImportUserPrompt(): string {
   return "請辨識這張圖片中的數學題，只回傳題目文字與課題，不要解題。";
 }
 
+export function isOffTopicStudentText(studentText: string): boolean {
+  return /遊戲|動漫|天氣|晚餐|聊天/.test(studentText);
+}
+
+export function buildGuideSystemPrompt(
+  settings: TutorSettings,
+  gaveUp: boolean,
+): string {
+  const resolved = settings ?? DEFAULT_TUTOR_SETTINGS;
+  const base = gaveUp ? WORKED_SOLUTION_SYSTEM_PROMPT : SOCRATIC_SYSTEM_PROMPT;
+  return [
+    base,
+    gradeInstruction(resolved.grade),
+    guidanceModeInstruction(resolved.guidanceMode, gaveUp),
+    personaInstruction(resolved.persona),
+    MATH_FOCUS_GUARDRAIL,
+  ].join("\n");
+}
+
+const MATH_FOCUS_GUARDRAIL = `如果學生傳來跟數學無關的閒聊，例如遊戲、動漫、天氣、晚餐或聊天，用一句短話溫和拒絕，並把話題拉回目前這題數學。不要跟著閒聊，也不要因此說出最終答案。`;
+
+function gradeInstruction(grade: GradeLevel): string {
+  const label = gradeLabel(grade);
+  if (grade.startsWith("G")) {
+    return `學生目前是${label}。用這個年級聽得懂的詞，不要用國中才教的代數術語。`;
+  }
+  if (grade.startsWith("J")) {
+    return `學生目前是${label}。可以用國中程度的詞，但一次只講一個觀念。`;
+  }
+  return `學生目前是${label}。可以用高中程度的詞，但仍要短、清楚。`;
+}
+
+function guidanceModeInstruction(mode: GuidanceMode, gaveUp: boolean): string {
+  if (gaveUp) {
+    return "學生已放棄這題。引導強度不改變完整解答的要求。";
+  }
+  if (mode === "challenge") {
+    return "目前是挑戰模式。只給高層方向和反思問題，不要把下一步拆成很細的操作。";
+  }
+  return "目前是標準模式。給比較清楚的一步一步小提示，讓學生知道下一小步要做什麼。";
+}
+
+function personaInstruction(persona: TutorPersona): string {
+  switch (persona) {
+    case "warmSenior":
+      return "目前風格是暖心學長姐。語氣溫和，像坐在旁邊陪你想。只改語氣，不改蘇格拉底規則。";
+    case "studyBuddy":
+      return "目前風格是讀書會夥伴。可以用「我們」一起討論，像同學互相提醒。只改語氣，不改蘇格拉底規則。";
+    case "funnyClassmate":
+      return "目前風格是開心果同學。語氣輕鬆，可以有一點玩笑，但不要離題，也不要說出答案。只改語氣，不改蘇格拉底規則。";
+    case "cramSchoolPro":
+      return "目前風格是補習班名師。講重點、抓步驟，語氣俐落。只改語氣，不改蘇格拉底規則。";
+    default: {
+      const exhaustive: never = persona;
+      return exhaustive;
+    }
+  }
+}
+
 export function studentGaveUp(studentText: string): boolean {
   const text = studentText.trim();
   return (
@@ -67,6 +134,7 @@ export function buildGuideUserPrompt(request: GuideRequest): string {
   return [
     `課題：${request.problem.topic}`,
     `題目：${request.problem.extractedText}`,
+    `年級：${gradeLabel((request.settings ?? DEFAULT_TUTOR_SETTINGS).grade)}`,
     history.length > 0 ? `先前對話：\n${history}` : "先前對話：尚無",
     `學生這次說：${request.studentText || "學生送出了計算紙，沒有另外打字。"}`,
     canvasNote,

@@ -1,11 +1,14 @@
 import { expect, test } from "vitest";
 import {
+  buildGuideSystemPrompt,
   buildGuideUserPrompt,
   formatTutorTurnText,
+  isOffTopicStudentText,
   SOCRATIC_SYSTEM_PROMPT,
   WORKED_SOLUTION_SYSTEM_PROMPT,
   studentGaveUp,
 } from "./prompts";
+import { DEFAULT_TUTOR_SETTINGS } from "./settings";
 
 const sampleProblem = {
   imageDataUrl: "data:image/png;base64,aaa",
@@ -82,6 +85,39 @@ test("give-up turns ask for the worked solution and final answer", () => {
   expect(prompt).toContain("最終答案");
   expect(prompt).toContain("conceptStuck");
   expect(prompt).not.toContain("不可透露最終答案");
+});
+
+test("guide system prompt keeps Socratic rules and layers grade, mode, persona, and guardrail", () => {
+  const elementary = buildGuideSystemPrompt(DEFAULT_TUTOR_SETTINGS, false);
+  expect(elementary).toContain("不可說出最終答案");
+  expect(elementary).toContain("一律用「你」直接對學生說話");
+  expect(elementary).toContain("國小六年級");
+  expect(elementary).toContain("不要用國中才教的代數術語");
+  expect(elementary).toContain("標準模式");
+  expect(elementary).toContain("暖心學長姐");
+  expect(elementary).toContain("跟數學無關的閒聊");
+
+  const challenge = buildGuideSystemPrompt(
+    {
+      grade: "J1",
+      guidanceMode: "challenge",
+      persona: "funnyClassmate",
+    },
+    false,
+  );
+  expect(challenge).toContain("國中一年級");
+  expect(challenge).toContain("挑戰模式");
+  expect(challenge).toContain("開心果同學");
+  expect(challenge).toContain("不可說出最終答案");
+
+  const gaveUp = buildGuideSystemPrompt(DEFAULT_TUTOR_SETTINGS, true);
+  expect(gaveUp).toContain("完整逐步解答");
+  expect(gaveUp).not.toContain("不可說出最終答案");
+});
+
+test("off-topic student text is detected from everyday chatter", () => {
+  expect(isOffTopicStudentText("你喜歡看什麼動漫？")).toBe(true);
+  expect(isOffTopicStudentText("兩邊先減 3")).toBe(false);
 });
 
 test("tutor turn text stays natural prose without a 下一步 label", () => {
