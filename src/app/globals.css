@@ -1,8 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fafaf9;
-  --foreground: #1c1917;
+  --ground: #f7f5f1;
+  --surface: #ffffff;
+  --ink: #1f2328;
+  --ink-soft: #8e8d90;
+  --border: #d6d7da;
+  --navy: #0b4d82;
+  --navy-hover: #083e6a;
+  --navy-soft: #e1e6ee;
+  --dot: #dddee1;
+  --ok: #0c7d2e;
+  --ok-soft: #e6f6ea;
+  --bad: #8f1d3a;
+  --bad-soft: #f8eaef;
+  --star: #e6880d;
+  --radius-card: 10px;
+  --radius-button: 6px;
+  --background: var(--ground);
+  --foreground: var(--ink);
 }
 
 @theme inline {
@@ -10,7 +26,32 @@
   --color-foreground: var(--foreground);
 }
 
+* {
+  box-sizing: border-box;
+}
+
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
+  min-height: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+.paper-dots {
+  background-color: var(--surface);
+  background-image: radial-gradient(var(--dot) 1.1px, transparent 1.2px);
+  background-size: 19px 19px;
+  background-position: 8px 8px;
 }

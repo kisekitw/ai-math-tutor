@@ -1,0 +1,491 @@
+"use client";
+
+import {
+  useId,
+  useReducer,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from "react";
+import Image from "next/image";
+import {
+  HandwritingCanvas,
+  type HandwritingCanvasHandle,
+} from "@/components/HandwritingCanvas";
+import { formatTutorTurnText } from "@/lib/tutor/prompts";
+import {
+  initialWorkspaceState,
+  outcomeLabel,
+  workspaceReducer,
+} from "@/lib/tutor/reducer";
+import {
+  IMAGE_MIME_MESSAGE,
+  IMAGE_TOO_LARGE_MESSAGE,
+  MAX_IMAGE_BYTES,
+  isImageMimeType,
+  parseProblemAsset,
+  parseSocraticGuidance,
+} from "@/lib/tutor/schema";
+import type { ProblemOutcome, TutorTurn } from "@/lib/tutor/types";
+
+const QUICK_CHIPS = ["給我提示", "舉個例子", "這題不想了"] as const;
+
+type MobileTab = "paper" | "chat";
+
+export function TutorWorkspace() {
+  const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState);
+  const [problemOpen, setProblemOpen] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [mobileTab, setMobileTab] = useState<MobileTab>("paper");
+  const canvasRef = useRef<HandwritingCanvasHandle | null>(null);
+  const cameraInputId = useId();
+  const fileInputId = useId();
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  function resetLocalUi() {
+    setProblemOpen(false);
+    setDraft("");
+    setMobileTab("paper");
+  }
+
+  async function importFile(file: File) {
+    const mimeType = normalizeMimeType(file.type);
+    if (!mimeType) {
+      dispatch({ type: "import_failed", error: IMAGE_MIME_MESSAGE });
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      dispatch({ type: "import_failed", error: IMAGE_TOO_LARGE_MESSAGE });
+      return;
+    }
+
+    const imageDataUrl = await readFileAsDataUrl(file);
+    dispatch({ type: "import_started", previewUrl: imageDataUrl });
+
+    try {
+      const response = await fetch("/api/problem/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageDataUrl, mimeType }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        dispatch({
+          type: "import_failed",
+          error: readError(payload, "題目匯入失敗，請再試一次。"),
+        });
+        return;
+      }
+      if (!isRecord(payload)) {
+        dispatch({ type: "import_failed", error: "題目匯入失敗，請再試一次。" });
+        return;
+      }
+      const problem = parseProblemAsset(payload.problem);
+      if (!problem.ok) {
+        dispatch({ type: "import_failed", error: problem.error });
+        return;
+      }
+      resetLocalUi();
+      dispatch({ type: "import_succeeded", problem: problem.value });
+    } catch {
+      dispatch({ type: "import_failed", error: "題目匯入失敗，請再試一次。" });
+    }
+  }
+
+  async function sendGuide(studentText: string, includeCanvas: boolean) {
+    if (state.phase !== "ready" || state.pending) {
+      return;
+    }
+
+    const canvasSnapshotDataUrl = includeCanvas
+      ? canvasRef.current?.exportPngDataUrl()
+      : undefined;
+    const text = studentText.trim();
+    if (!text && !canvasSnapshotDataUrl) {
+      dispatch({
+        type: "request_failed",
+        error: "請先寫下算式，或輸入想問老師的話。",
+      });
+      return;
+    }
+
+    const studentTurn: TutorTurn = {
+      id: crypto.randomUUID(),
+      role: "student",
+      text: text || "我把計算紙上的步驟送給老師看。",
+      canvasSnapshotDataUrl,
+      createdAt: new Date().toISOString(),
+    };
+    dispatch({ type: "student_turn_added", turn: studentTurn });
+    setDraft("");
+    setMobileTab("chat");
+
+    try {
+      const response = await fetch("/api/tutor/guide", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          problem: state.problem,
+          turns: state.turns,
+          studentText: studentTurn.text,
+          canvasSnapshotDataUrl,
+        }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        dispatch({
+          type: "request_failed",
+          error: readError(payload, "家教引導失敗，請再試一次。"),
+        });
+        return;
+      }
+      if (!isRecord(payload)) {
+        dispatch({
+          type: "request_failed",
+          error: "家教引導失敗，請再試一次。",
+        });
+        return;
+      }
+      const guidance = parseSocraticGuidance(payload.guidance);
+      if (!guidance.ok) {
+        dispatch({ type: "request_failed", error: guidance.error });
+        return;
+      }
+      const tutorTurn: TutorTurn = {
+        id: crypto.randomUUID(),
+        role: "tutor",
+        text: formatTutorTurnText(guidance.value),
+        guidance: guidance.value,
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: "tutor_turn_added", turn: tutorTurn });
+    } catch {
+      dispatch({ type: "request_failed", error: "家教引導失敗，請再試一次。" });
+    }
+  }
+
+  function onFileChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) {
+      void importFile(file);
+    }
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    const file = event.dataTransfer.files[0];
+    if (file) {
+      void importFile(file);
+    }
+  }
+
+  const ready = state.phase === "ready" ? state : null;
+
+  return (
+    <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-[var(--ground)] text-[var(--ink)]">
+      <header className="border-b border-[var(--border)] bg-[var(--surface)]">
+        <div className="flex min-h-14 w-full min-w-0 flex-wrap items-center gap-2 px-4 py-2 md:px-5">
+          <h1 className="order-1 mr-auto text-base font-medium text-[var(--navy)]">
+            AI 數學家教
+          </h1>
+          {ready ? (
+            <>
+              <div className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 md:order-2 md:ml-auto md:w-auto">
+                <span className="rounded-[6px] bg-[var(--navy-soft)] px-2.5 py-1 text-sm text-[var(--navy)]">
+                  {ready.problem.topic}
+                </span>
+                <OutcomeBadge outcome={ready.outcome} />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetLocalUi();
+                  dispatch({ type: "reset" });
+                }}
+                className="order-2 inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm md:order-3"
+              >
+                換題目
+              </button>
+            </>
+          ) : null}
+        </div>
+      </header>
+
+      {state.phase === "empty" || state.phase === "importing" ? (
+        <main className="flex flex-1 items-center justify-center px-4 py-8">
+          <div
+            className="w-full max-w-lg rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={onDrop}
+          >
+            <h2 className="text-2xl font-medium">拍下或上傳數學題</h2>
+            <p className="mt-3 text-[var(--ink-soft)]">
+              支援 JPG、PNG，最大 5MB
+            </p>
+            {state.phase === "importing" ? (
+              <p className="mt-6 text-[var(--navy)]">正在辨識題目…</p>
+            ) : null}
+            {state.phase === "empty" && state.error ? (
+              <p className="mt-4 text-[var(--bad)]" role="alert">
+                {state.error}
+              </p>
+            ) : null}
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white"
+                onClick={() => cameraInputRef.current?.click()}
+              >
+                拍照
+              </button>
+              <button
+                type="button"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-4"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                選擇圖片
+              </button>
+            </div>
+            <input
+              id={cameraInputId}
+              ref={cameraInputRef}
+              className="hidden"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              capture="environment"
+              onChange={onFileChange}
+            />
+            <input
+              id={fileInputId}
+              ref={fileInputRef}
+              className="hidden"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              data-testid="problem-file-input"
+              onChange={onFileChange}
+            />
+          </div>
+        </main>
+      ) : (
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 md:hidden">
+            <TabButton
+              selected={mobileTab === "paper"}
+              onClick={() => setMobileTab("paper")}
+            >
+              計算紙
+            </TabButton>
+            <TabButton
+              selected={mobileTab === "chat"}
+              onClick={() => setMobileTab("chat")}
+            >
+              家教對話
+            </TabButton>
+          </div>
+
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
+            <section
+              className={`min-h-0 min-w-0 flex-col border-[var(--border)] md:flex md:w-[55%] md:border-r ${
+                mobileTab === "paper" ? "flex flex-1" : "hidden md:flex"
+              }`}
+            >
+              <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-[6px] px-2 text-sm text-[var(--navy)]"
+                  onClick={() => setProblemOpen((open) => !open)}
+                >
+                  {problemOpen ? "收合題目" : "展開題目"}
+                </button>
+                {problemOpen ? (
+                  <div className="mt-2 flex min-w-0 flex-col gap-3 pb-2">
+                    {ready ? (
+                      <Image
+                        src={ready.problem.imageDataUrl}
+                        alt="匯入的數學題"
+                        width={960}
+                        height={540}
+                        unoptimized
+                        className="max-h-48 w-full rounded-[10px] border border-[var(--border)] object-contain"
+                      />
+                    ) : null}
+                    <p className="text-sm leading-6">{ready?.problem.extractedText}</p>
+                  </div>
+                ) : null}
+              </div>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
+                <HandwritingCanvas ref={canvasRef} />
+                <button
+                  type="button"
+                  disabled={ready?.pending}
+                  onClick={() => void sendGuide("", true)}
+                  className="inline-flex min-h-11 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white disabled:opacity-60"
+                >
+                  送出算式給老師
+                </button>
+              </div>
+            </section>
+
+            <section
+              className={`min-h-0 min-w-0 flex-col bg-[var(--surface)] md:flex md:w-[45%] ${
+                mobileTab === "chat" ? "flex flex-1" : "hidden md:flex"
+              }`}
+            >
+              <div className="border-b border-[var(--border)] px-4 py-3">
+                <h2 className="text-base font-medium">AI 家教</h2>
+              </div>
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
+                {ready && ready.turns.length === 0 ? (
+                  <p className="text-sm leading-6 text-[var(--ink-soft)]">
+                    先在計算紙寫下步驟，再送給老師。老師會先肯定你做對的地方，再問你一個問題。
+                  </p>
+                ) : null}
+                {ready?.turns.map((turn) => (
+                  <article
+                    key={turn.id}
+                    className={`max-w-[95%] rounded-[10px] px-3 py-2 text-sm leading-6 ${
+                      turn.role === "tutor"
+                        ? "bg-[var(--navy-soft)] text-[var(--ink)]"
+                        : "ml-auto bg-[var(--ground)]"
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap">{turn.text}</p>
+                  </article>
+                ))}
+                {ready?.pending ? (
+                  <p className="text-sm text-[var(--ink-soft)]">老師正在看你的步驟…</p>
+                ) : null}
+                {ready?.error ? (
+                  <p className="text-sm text-[var(--bad)]" role="alert">
+                    {ready.error}
+                  </p>
+                ) : null}
+              </div>
+              <div className="border-t border-[var(--border)] px-4 py-3">
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {QUICK_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={ready?.pending}
+                      onClick={() => void sendGuide(chip, false)}
+                      className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm disabled:opacity-60"
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  className="flex min-w-0 gap-2"
+                  onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                    event.preventDefault();
+                    void sendGuide(draft, false);
+                  }}
+                >
+                  <label className="sr-only" htmlFor="tutor-draft">
+                    想問老師的話
+                  </label>
+                  <input
+                    id="tutor-draft"
+                    value={draft}
+                    onChange={(event) => setDraft(event.target.value)}
+                    className="min-h-11 min-w-0 flex-1 rounded-[6px] border border-[var(--border)] px-3"
+                    placeholder="輸入你的想法"
+                  />
+                  <button
+                    type="submit"
+                    disabled={ready?.pending}
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white disabled:opacity-60"
+                  >
+                    送出
+                  </button>
+                </form>
+              </div>
+            </section>
+          </div>
+        </main>
+      )}
+    </div>
+  );
+}
+
+function TabButton({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-[6px] px-3 text-sm ${
+        selected
+          ? "bg-[var(--navy)] text-white"
+          : "border border-[var(--border)] bg-[var(--surface)]"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function OutcomeBadge({
+  outcome,
+}: {
+  outcome: ProblemOutcome | "in_progress";
+}) {
+  const label = outcomeLabel(outcome);
+  const tone =
+    outcome === "correct"
+      ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+      : outcome === "incorrect"
+        ? "bg-[var(--bad-soft)] text-[var(--bad)]"
+        : outcome === "conceptStuck"
+          ? "border border-[var(--star)] bg-[var(--surface)] text-[var(--star)]"
+          : "bg-[var(--navy-soft)] text-[var(--navy)]";
+
+  return (
+    <span className={`rounded-[6px] px-2.5 py-1 text-sm ${tone}`}>{label}</span>
+  );
+}
+
+function normalizeMimeType(mimeType: string) {
+  if (mimeType === "image/jpg") {
+    return "image/jpeg";
+  }
+  return isImageMimeType(mimeType) ? mimeType : null;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+        return;
+      }
+      reject(new Error("read failed"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function readError(payload: unknown, fallback: string): string {
+  if (isRecord(payload) && typeof payload.error === "string") {
+    return payload.error;
+  }
+  return fallback;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
