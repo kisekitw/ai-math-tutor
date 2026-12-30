@@ -122,6 +122,7 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "reports/**",
     ".stryker-tmp/**",
+    ".features-gen/**",
   ]),
 ]);
 
