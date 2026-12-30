@@ -1,15 +1,23 @@
 import { describe, expect, test } from "vitest";
 import {
+  activeSession,
   initialWorkspaceState,
   outcomeLabel,
+  sourceKindLabel,
   workspaceReducer,
 } from "./reducer";
-import type { ProblemAsset, TutorTurn } from "./types";
+import type { ProblemAsset, SavedProblemSession, TutorTurn } from "./types";
 
 const problem: ProblemAsset = {
   imageDataUrl: "data:image/png;base64,aaa",
   mimeType: "image/png",
   extractedText: "解方程式：2x + 3 = 11",
+  topic: "一元一次方程式",
+};
+
+const secondProblem: ProblemAsset = {
+  ...problem,
+  extractedText: "計算：3x - 5 = 7",
   topic: "一元一次方程式",
 };
 
@@ -20,61 +28,106 @@ const studentTurn: TutorTurn = {
   createdAt: "2026-12-30T00:00:00.000Z",
 };
 
+function sessionFrom(
+  id: string,
+  nextProblem: ProblemAsset,
+  sourceKind: SavedProblemSession["sourceKind"] = "homework",
+): SavedProblemSession {
+  return {
+    id,
+    sourceKind,
+    problem: nextProblem,
+    turns: [],
+    outcome: "in_progress",
+    createdAt: "2026-12-30T00:00:00.000Z",
+    updatedAt: "2026-12-30T00:00:00.000Z",
+  };
+}
+
 describe("workspaceReducer", () => {
-  test("starts empty and records an import preview", () => {
-    expect(initialWorkspaceState).toEqual({ phase: "empty" });
-    expect(
-      workspaceReducer(initialWorkspaceState, {
-        type: "import_started",
-        previewUrl: "blob:preview",
-      }),
-    ).toEqual({ phase: "importing", previewUrl: "blob:preview" });
+  test("starts on the empty center view", () => {
+    expect(initialWorkspaceState).toEqual({
+      view: "center",
+      sessions: [],
+      filter: "all",
+    });
   });
 
-  test("returns to empty with a Traditional Chinese error when import fails", () => {
-    const importing = workspaceReducer(initialWorkspaceState, {
+  test("records a crop draft after a file is chosen", () => {
+    expect(
+      workspaceReducer(initialWorkspaceState, {
+        type: "crop_started",
+        imageDataUrl: "data:image/png;base64,aaa",
+        mimeType: "image/png",
+      }),
+    ).toMatchObject({
+      view: "cropping",
+      draft: {
+        imageDataUrl: "data:image/png;base64,aaa",
+        mimeType: "image/png",
+        sourceKind: "homework",
+      },
+    });
+  });
+
+  test("returns to center with a Traditional Chinese error when import fails", () => {
+    const cropping = workspaceReducer(initialWorkspaceState, {
+      type: "crop_started",
+      imageDataUrl: "data:image/png;base64,aaa",
+      mimeType: "image/png",
+    });
+    const importing = workspaceReducer(cropping, {
       type: "import_started",
-      previewUrl: "blob:preview",
+      previewUrl: "data:image/png;base64,aaa",
+      sourceKind: "homework",
     });
     expect(
       workspaceReducer(importing, {
         type: "import_failed",
         error: "圖片不可超過 5MB。",
       }),
-    ).toEqual({ phase: "empty", error: "圖片不可超過 5MB。" });
-  });
-
-  test("ready state keeps topic, turns, and in-progress outcome together", () => {
-    const ready = workspaceReducer(initialWorkspaceState, {
-      type: "import_succeeded",
-      problem,
-      sessionId: "session-1",
-    });
-    expect(ready).toEqual({
-      phase: "ready",
-      sessionId: "session-1",
-      problem,
-      turns: [],
-      outcome: "in_progress",
-      pending: false,
+    ).toEqual({
+      view: "center",
+      sessions: [],
+      filter: "all",
+      error: "圖片不可超過 5MB。",
     });
   });
 
-  test("a tutor turn can update the recorded outcome", () => {
+  test("import success stores the session once and opens it", () => {
     const ready = workspaceReducer(initialWorkspaceState, {
       type: "import_succeeded",
-      problem,
-      sessionId: "session-1",
+      session: sessionFrom("session-1", problem, "exam"),
+    });
+    expect(ready.view).toBe("ready");
+    if (ready.view !== "ready") {
+      throw new Error("expected ready");
+    }
+    expect(ready.activeSessionId).toBe("session-1");
+    expect(ready.sessions).toHaveLength(1);
+    expect(ready.sessions[0]?.sourceKind).toBe("exam");
+    expect(activeSession(ready)?.problem).toEqual(problem);
+    expect(activeSession(ready)?.turns).toEqual([]);
+    expect(activeSession(ready)?.outcome).toBe("in_progress");
+    expect(ready).not.toHaveProperty("problem");
+    expect(ready).not.toHaveProperty("turns");
+  });
+
+  test("a tutor turn updates the active session outcome in the list", () => {
+    const ready = workspaceReducer(initialWorkspaceState, {
+      type: "import_succeeded",
+      session: sessionFrom("session-1", problem),
     });
     const pending = workspaceReducer(ready, {
       type: "student_turn_added",
       turn: studentTurn,
     });
-    expect(pending.phase).toBe("ready");
-    if (pending.phase !== "ready") {
+    expect(pending.view).toBe("ready");
+    if (pending.view !== "ready") {
       throw new Error("expected ready");
     }
     expect(pending.pending).toBe(true);
+    expect(activeSession(pending)?.turns).toHaveLength(1);
 
     const guided = workspaceReducer(pending, {
       type: "tutor_turn_added",
@@ -93,30 +146,91 @@ describe("workspaceReducer", () => {
       },
     });
 
-    expect(guided.phase).toBe("ready");
-    if (guided.phase !== "ready") {
+    expect(guided.view).toBe("ready");
+    if (guided.view !== "ready") {
       throw new Error("expected ready");
     }
-    expect(guided.outcome).toBe("correct");
+    expect(activeSession(guided)?.outcome).toBe("correct");
     expect(guided.pending).toBe(false);
-    expect(guided.turns).toHaveLength(2);
+    expect(activeSession(guided)?.turns).toHaveLength(2);
+    expect(guided.sessions[0]?.outcome).toBe("correct");
   });
 
-  test("reset clears the session", () => {
+  test("returning to the learning center keeps saved sessions", () => {
     const ready = workspaceReducer(initialWorkspaceState, {
       type: "import_succeeded",
-      problem,
-      sessionId: "session-1",
+      session: sessionFrom("session-1", problem),
     });
-    expect(workspaceReducer(ready, { type: "reset" })).toEqual({
-      phase: "empty",
+    expect(workspaceReducer(ready, { type: "go_to_center" })).toEqual({
+      view: "center",
+      sessions: [sessionFrom("session-1", problem)],
+      filter: "all",
     });
   });
 
-  test("outcome labels stay in Traditional Chinese", () => {
+  test("switching sessions keeps each problem's turns", () => {
+    const first = workspaceReducer(initialWorkspaceState, {
+      type: "import_succeeded",
+      session: sessionFrom("session-1", problem),
+    });
+    const withTurn = workspaceReducer(first, {
+      type: "student_turn_added",
+      turn: studentTurn,
+    });
+    const second = workspaceReducer(withTurn, {
+      type: "import_succeeded",
+      session: sessionFrom("session-2", secondProblem, "exam"),
+    });
+    const switched = workspaceReducer(second, {
+      type: "open_session",
+      sessionId: "session-1",
+    });
+    expect(switched.view).toBe("ready");
+    if (switched.view !== "ready") {
+      throw new Error("expected ready");
+    }
+    expect(switched.activeSessionId).toBe("session-1");
+    expect(activeSession(switched)?.turns).toEqual([studentTurn]);
+    expect(switched.sessions[1]?.turns).toEqual([]);
+  });
+
+  test("deleting the last session returns to the empty center", () => {
+    const ready = workspaceReducer(initialWorkspaceState, {
+      type: "import_succeeded",
+      session: sessionFrom("session-1", problem),
+    });
+    const center = workspaceReducer(ready, { type: "go_to_center" });
+    expect(
+      workspaceReducer(center, {
+        type: "delete_session",
+        sessionId: "session-1",
+      }),
+    ).toEqual({
+      view: "center",
+      sessions: [],
+      filter: "all",
+    });
+  });
+
+  test("hydrating sessions stays on the learning center", () => {
+    expect(
+      workspaceReducer(initialWorkspaceState, {
+        type: "sessions_hydrated",
+        sessions: [sessionFrom("session-1", problem, "exam")],
+      }),
+    ).toEqual({
+      view: "center",
+      sessions: [sessionFrom("session-1", problem, "exam")],
+      filter: "all",
+    });
+  });
+
+  test("outcome and source labels stay in Traditional Chinese", () => {
     expect(outcomeLabel("in_progress")).toBe("解題中");
     expect(outcomeLabel("correct")).toBe("答對");
     expect(outcomeLabel("incorrect")).toBe("作答錯誤");
     expect(outcomeLabel("conceptStuck")).toBe("觀念卡關");
+    expect(sourceKindLabel("homework")).toBe("作業");
+    expect(sourceKindLabel("exam")).toBe("試卷");
   });
 });
