@@ -1,7 +1,10 @@
+import { parseTutorSettingsStrict } from "./settings";
 import type {
   GuideRequest,
   ImageMimeType,
   ImportProblemRequest,
+  ModelOption,
+  ModelProvider,
   ProblemAsset,
   ProblemOutcome,
   ProblemSourceKind,
@@ -19,6 +22,8 @@ export const IMAGE_INVALID_MESSAGE = "圖片資料格式不正確。";
 export const GUIDE_TEXT_REQUIRED_MESSAGE = "請先寫下算式，或輸入想問老師的話。";
 export const GUIDE_PAYLOAD_MESSAGE = "引導請求格式不正確。";
 export const MODEL_RESPONSE_MESSAGE = "家教回覆格式不正確，請再試一次。";
+export const SETTINGS_INVALID_MESSAGE = "AI 設定格式不正確。";
+export const MODELS_RESPONSE_MESSAGE = "可用模型清單格式不正確。";
 
 export type ParseResult<T> =
   | { ok: true; value: T }
@@ -89,11 +94,17 @@ export function parseImportProblemRequest(
     return parsed;
   }
 
+  const settings = parseTutorSettingsStrict(raw.settings);
+  if (!settings.ok) {
+    return { ok: false, error: SETTINGS_INVALID_MESSAGE };
+  }
+
   return {
     ok: true,
     value: {
       imageDataUrl: parsed.value.imageDataUrl,
       mimeType: parsed.value.mimeType,
+      settings: settings.value,
     },
   };
 }
@@ -170,6 +181,11 @@ export function parseGuideRequest(raw: unknown): ParseResult<GuideRequest> {
     return { ok: false, error: GUIDE_TEXT_REQUIRED_MESSAGE };
   }
 
+  const settings = parseTutorSettingsStrict(raw.settings);
+  if (!settings.ok) {
+    return { ok: false, error: SETTINGS_INVALID_MESSAGE };
+  }
+
   return {
     ok: true,
     value: {
@@ -177,8 +193,69 @@ export function parseGuideRequest(raw: unknown): ParseResult<GuideRequest> {
       turns,
       studentText,
       canvasSnapshotDataUrl,
+      settings: settings.value,
     },
   };
+}
+
+export function parseAvailableModelsResponse(
+  raw: unknown,
+): ParseResult<{ models: ModelOption[]; defaultModelId: string }> {
+  if (!isRecord(raw) || !Array.isArray(raw.models)) {
+    return { ok: false, error: MODELS_RESPONSE_MESSAGE };
+  }
+  if (typeof raw.defaultModelId !== "string") {
+    return { ok: false, error: MODELS_RESPONSE_MESSAGE };
+  }
+
+  const models: ModelOption[] = [];
+  for (const item of raw.models) {
+    const parsed = parseModelOption(item);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    models.push(parsed.value);
+  }
+
+  return {
+    ok: true,
+    value: {
+      models,
+      defaultModelId: raw.defaultModelId,
+    },
+  };
+}
+
+function parseModelOption(raw: unknown): ParseResult<ModelOption> {
+  if (!isRecord(raw)) {
+    return { ok: false, error: MODELS_RESPONSE_MESSAGE };
+  }
+  if (
+    typeof raw.id !== "string" ||
+    raw.id.trim().length === 0 ||
+    typeof raw.label !== "string" ||
+    raw.label.trim().length === 0 ||
+    !isModelProvider(raw.provider)
+  ) {
+    return { ok: false, error: MODELS_RESPONSE_MESSAGE };
+  }
+  return {
+    ok: true,
+    value: {
+      id: raw.id.trim(),
+      provider: raw.provider,
+      label: raw.label.trim(),
+    },
+  };
+}
+
+function isModelProvider(value: unknown): value is ModelProvider {
+  return (
+    value === "gemini" ||
+    value === "openai" ||
+    value === "anthropic" ||
+    value === "mock"
+  );
 }
 
 export function parseImportedProblem(
