@@ -24,7 +24,7 @@ This file is the repo's single source of truth for agents.
 
 AI 數學家教 is a Traditional Chinese (zh-TW) web app for guided math tutoring. It is modeled on PenPower's "AI 數學家教王". Students bring a problem, work through it, and get Socratic hints. The tutor does not dump the final answer.
 
-The current app is a landing page shell. Interactive tutoring is not built yet.
+Slice 1 is in place: photo or file import, a handwriting canvas, and Socratic Gemini guidance. Later slices are still unbuilt.
 
 ## Roadmap
 

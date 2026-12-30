@@ -2,21 +2,16 @@ import { expect, test } from "vitest";
 import { render, screen } from "@testing-library/react";
 import Page from "./page";
 
-test("landing page shows the Traditional Chinese tutor shell", () => {
+test("empty workspace asks the student to photograph or upload a math problem", () => {
   render(<Page />);
 
   expect(
     screen.getByRole("heading", { level: 1, name: "AI 數學家教" }),
   ).toBeDefined();
   expect(
-    screen.getByText("用提問陪你一步步想清楚數學題，而不是直接給出答案。"),
+    screen.getByRole("heading", { level: 2, name: "拍下或上傳數學題" }),
   ).toBeDefined();
-  expect(
-    screen.getByRole("heading", { level: 2, name: "學習工作區" }),
-  ).toBeDefined();
-  expect(
-    screen.getByText(
-      "工作區尚未開放。之後會在這裡加入拍照匯入題目、手寫演算與逐步引導。",
-    ),
-  ).toBeDefined();
+  expect(screen.getByRole("button", { name: "拍照" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "選擇圖片" })).toBeDefined();
+  expect(screen.getByText("支援 JPG、PNG，最大 5MB")).toBeDefined();
 });

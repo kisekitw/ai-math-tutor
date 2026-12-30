@@ -1,6 +1,6 @@
 # AI 數學家教
 
-Traditional Chinese math tutor web app. The current build is a landing page shell.
+Traditional Chinese math tutor web app. Slice 1 supports problem import, handwriting, and Socratic guidance.
 
 Agent rules live in [AGENTS.md](./AGENTS.md).
 
@@ -12,7 +12,7 @@ npx playwright install chromium
 cp .env.example .env.local
 ```
 
-Fill `.env.local` with local keys when AI providers are wired. Do not commit that file.
+Set `GEMINI_API_KEY` in `.env.local` for live tutoring. For local demo or Playwright, set `TUTOR_TEST_MODE=1`. Do not commit `.env.local`.
 
 ## Commands
 

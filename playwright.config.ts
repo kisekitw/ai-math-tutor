@@ -12,6 +12,7 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
+    video: "on",
   },
   projects: [
     {
@@ -22,7 +23,11 @@ export default defineConfig({
   webServer: {
     command: "npm run build && npm run start",
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 180_000,
+    env: {
+      ...process.env,
+      TUTOR_TEST_MODE: "1",
+    },
   },
 });
