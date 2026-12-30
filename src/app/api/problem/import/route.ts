@@ -17,7 +17,10 @@ export async function POST(request: Request) {
     return Response.json({ error: parsed.error }, { status: 400 });
   }
 
-  const resolved = resolveTutorProvider();
+  const resolved = resolveTutorProvider(
+    process.env,
+    parsed.value.settings?.modelId,
+  );
   if (!resolved.ok) {
     return Response.json({ error: resolved.error }, { status: resolved.status });
   }

@@ -9,7 +9,7 @@ test("student imports a problem, writes steps, and gets Socratic guidance", asyn
 
   await importProblem(page);
 
-  await expect(page.getByText("一元一次方程式")).toBeVisible();
+  await expect(page.locator(".topic-sticker")).toHaveText("一元一次方程式");
   await expect(page.getByText("解題中")).toBeVisible();
   await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
   await expect(page.getByTestId("problem-preview")).toBeVisible();

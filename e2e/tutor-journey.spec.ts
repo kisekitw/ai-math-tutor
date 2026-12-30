@@ -99,3 +99,65 @@ test("cropping one problem from a real worksheet saves a 試卷 card", async ({
     page.getByRole("button", { name: /試卷.*一元一次方程式.*解題中/ }),
   ).toBeVisible();
 });
+
+test("AI settings persist, greet in persona, guardrail off-topic chat, and switch inline", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  await page.getByRole("button", { name: "AI 設定" }).click();
+  await expect(page.getByTestId("ai-settings-modal")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "ChatGPT (GPT-4o)" }),
+  ).toBeVisible();
+  await page.getByLabel("年級").selectOption("J1");
+  await page.getByRole("button", { name: "挑戰模式" }).click();
+  await page.getByRole("button", { name: "開心果同學" }).click();
+  await page.getByRole("button", { name: "ChatGPT (GPT-4o)" }).click();
+  await page.getByRole("button", { name: "關閉" }).click();
+
+  await page.reload();
+  await page.getByRole("button", { name: "AI 設定" }).click();
+  await expect(
+    page.getByRole("button", { name: "ChatGPT (GPT-4o)" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("年級")).toHaveValue("J1");
+  await expect(page.getByRole("button", { name: "挑戰模式" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("button", { name: "開心果同學" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(
+    page.getByRole("button", { name: "ChatGPT (GPT-4o)" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "關閉" }).click();
+
+  await page.getByTestId("problem-file-input").setInputFiles(
+    path.join(__dirname, "fixtures", "problem.png"),
+  );
+  await page.getByRole("button", { name: "直接用整張" }).click();
+  await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+  await expect(page.getByText("我是開心果同學")).toBeVisible();
+  await expect(page.locator(".topic-sticker")).toHaveText("一元一次方程式");
+  await expect(page.getByText("x = 4")).toHaveCount(0);
+
+  await page.getByLabel("想問老師的話").fill("你喜歡看什麼動漫？");
+  await page.getByRole("button", { name: "送出", exact: true }).click();
+  await expect(page.getByText("這題先專心算數學")).toBeVisible();
+  await expect(page.getByText("x = 4")).toHaveCount(0);
+  await expect(page.getByText("解題中")).toBeVisible();
+
+  await page.getByLabel("AI 聊天風格").selectOption("studyBuddy");
+  await page.getByLabel("AI 模型").selectOption("mock-anthropic");
+  await expect(page.getByLabel("AI 聊天風格")).toHaveValue("studyBuddy");
+  await expect(page.getByLabel("AI 模型")).toHaveValue("mock-anthropic");
+
+  await page.getByRole("button", { name: "給我提示" }).click();
+  await expect(page.getByText("我們一起看。")).toBeVisible();
+  await expect(page.getByText("最關鍵的一步")).toBeVisible();
+  await expect(page.getByText("x = 4")).toHaveCount(0);
+});

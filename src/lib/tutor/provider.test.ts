@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+  AnthropicTutorProvider,
   DEFAULT_GEMINI_FALLBACK_MODEL,
   DEFAULT_GEMINI_MODEL,
   GeminiTutorProvider,
   MockTutorProvider,
+  OpenAITutorProvider,
+  listAvailableModels,
   resolveTutorProvider,
   toStudentFacingError,
 } from "./provider";
@@ -79,6 +82,48 @@ describe("MockTutorProvider", () => {
     }
   });
 
+  test("steers off-topic chatter back to the math problem", async () => {
+    const provider = new MockTutorProvider();
+    const guidance = await provider.guide({
+      ...baseRequest,
+      studentText: "你喜歡看什麼動漫？",
+    });
+    const reply = formatTutorTurnText(guidance);
+    expect(reply).toContain("這題先專心算數學");
+    expect(reply).not.toContain("x = 4");
+    expect(guidance.isSolved).toBe(false);
+  });
+
+  test("adds funny classmate flavor without leaking the answer", async () => {
+    const provider = new MockTutorProvider();
+    const guidance = await provider.guide({
+      ...baseRequest,
+      studentText: "給我提示",
+      settings: {
+        grade: "G6",
+        guidanceMode: "standard",
+        persona: "funnyClassmate",
+      },
+    });
+    expect(guidance.observation.startsWith("嘿，")).toBe(true);
+    expect(formatTutorTurnText(guidance)).not.toContain("x = 4");
+  });
+
+  test("challenge mode gives a higher-level hint", async () => {
+    const provider = new MockTutorProvider();
+    const guidance = await provider.guide({
+      ...baseRequest,
+      studentText: "給我提示",
+      settings: {
+        grade: "G6",
+        guidanceMode: "challenge",
+        persona: "warmSenior",
+      },
+    });
+    expect(guidance.hintQuestion).toContain("最關鍵的一步");
+    expect(formatTutorTurnText(guidance)).not.toContain("x = 4");
+  });
+
   test("marks correct only after a real solving step", async () => {
     const provider = new MockTutorProvider();
     const guidance = await provider.guide({
@@ -94,6 +139,183 @@ describe("MockTutorProvider", () => {
       studentText: "兩邊先減 3，得到 2x = 8。",
     });
     expect(guidance.suggestedOutcome).toBe("correct");
+  });
+});
+
+describe("listAvailableModels", () => {
+  test("returns three mock models in test mode", () => {
+    expect(listAvailableModels({ NODE_ENV: "test", TUTOR_TEST_MODE: "1" })).toEqual({
+      models: [
+        { id: "mock-gemini", provider: "mock", label: "Gemini 3.5 Flash-Lite" },
+        { id: "mock-openai", provider: "mock", label: "ChatGPT (GPT-4o)" },
+        { id: "mock-anthropic", provider: "mock", label: "Claude Sonnet" },
+      ],
+      defaultModelId: "mock-gemini",
+    });
+  });
+
+  test("lists only configured providers and never includes keys", () => {
+    const listed = listAvailableModels({
+      NODE_ENV: "test",
+      GEMINI_API_KEY: "secret-gemini",
+      OPENAI_API_KEY: "secret-openai",
+    });
+    expect(listed.models.map((model) => model.provider)).toEqual([
+      "gemini",
+      "openai",
+    ]);
+    expect(JSON.stringify(listed)).not.toContain("secret-gemini");
+    expect(JSON.stringify(listed)).not.toContain("secret-openai");
+    expect(listed.defaultModelId).toBe("gemini-3.5-flash-lite");
+  });
+});
+
+describe("resolveTutorProvider routing", () => {
+  test("falls back to the first configured provider when the requested model is stale", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(geminiSuccessResponse());
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resolved = resolveTutorProvider(
+      {
+        NODE_ENV: "test",
+        GEMINI_API_KEY: TEST_API_KEY,
+        OPENAI_API_KEY: "openai-key",
+      },
+      "missing-model",
+    );
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+    await resolved.provider.importProblem(importRequest);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "generativelanguage.googleapis.com",
+    );
+    vi.unstubAllGlobals();
+  });
+
+  test("routes to OpenAI when that model is requested", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  extractedText: "解方程式：2x + 3 = 11。請寫出計算過程。",
+                  topic: "一元一次方程式",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resolved = resolveTutorProvider(
+      {
+        NODE_ENV: "test",
+        GEMINI_API_KEY: TEST_API_KEY,
+        OPENAI_API_KEY: "openai-key",
+        OPENAI_MODEL: "gpt-4o-mini",
+      },
+      "gpt-4o-mini",
+    );
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+    await resolved.provider.importProblem(importRequest);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "https://api.openai.com/v1/chat/completions",
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      response_format?: { type?: string };
+    };
+    expect(body.response_format?.type).toBe("json_object");
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("OpenAITutorProvider", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("maps HTTP 401 to a Traditional Chinese error without logging the key", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "invalid api key" } }), {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const provider = new OpenAITutorProvider("openai-secret-key");
+    await expect(provider.importProblem(importRequest)).rejects.toThrow(
+      "OpenAI API 金鑰無效或權限不足，請檢查伺服器設定的 OPENAI_API_KEY。",
+    );
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("openai-secret-key");
+  });
+});
+
+describe("AnthropicTutorProvider", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  test("parses a JSON text block from the messages API", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                extractedText: "解方程式：2x + 3 = 11。請寫出計算過程。",
+                topic: "一元一次方程式",
+              }),
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = new AnthropicTutorProvider("anthropic-key");
+    await expect(provider.importProblem(importRequest)).resolves.toMatchObject({
+      topic: "一元一次方程式",
+    });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      "https://api.anthropic.com/v1/messages",
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      messages?: Array<{ content?: Array<{ type?: string; source?: { type?: string } }> }>;
+    };
+    expect(body.messages?.[0]?.content?.[1]?.type).toBe("image");
+    expect(body.messages?.[0]?.content?.[1]?.source?.type).toBe("base64");
+  });
+
+  test("maps HTTP 429 to a Traditional Chinese error", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "rate limited" } }), {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const provider = new AnthropicTutorProvider("anthropic-key");
+    await expect(provider.importProblem(importRequest)).rejects.toThrow(
+      "目前 AI 服務請求已達配額上限，請稍後再試。",
+    );
   });
 });
 

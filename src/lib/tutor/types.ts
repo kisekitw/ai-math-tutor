@@ -86,9 +86,47 @@ export type WorkspaceState =
       error?: string;
     };
 
+export type GradeLevel =
+  | "G1"
+  | "G2"
+  | "G3"
+  | "G4"
+  | "G5"
+  | "G6"
+  | "J1"
+  | "J2"
+  | "J3"
+  | "H1"
+  | "H2"
+  | "H3";
+
+export type GuidanceMode = "standard" | "challenge";
+
+export type TutorPersona =
+  | "warmSenior"
+  | "studyBuddy"
+  | "funnyClassmate"
+  | "cramSchoolPro";
+
+export type ModelProvider = "gemini" | "openai" | "anthropic" | "mock";
+
+export type ModelOption = {
+  id: string;
+  provider: ModelProvider;
+  label: string;
+};
+
+export type TutorSettings = {
+  grade: GradeLevel;
+  guidanceMode: GuidanceMode;
+  persona: TutorPersona;
+  modelId?: string;
+};
+
 export type ImportProblemRequest = {
   imageDataUrl: string;
   mimeType: ImageMimeType;
+  settings?: TutorSettings;
 };
 
 export type GuideRequest = {
@@ -96,4 +134,5 @@ export type GuideRequest = {
   turns: TutorTurn[];
   studentText: string;
   canvasSnapshotDataUrl?: string;
+  settings?: TutorSettings;
 };

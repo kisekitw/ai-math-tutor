@@ -23,7 +23,15 @@ describe("parseImportProblemRequest", () => {
       }),
     ).toEqual({
       ok: true,
-      value: { imageDataUrl, mimeType: "image/png" },
+      value: {
+        imageDataUrl,
+        mimeType: "image/png",
+        settings: {
+          grade: "G6",
+          guidanceMode: "standard",
+          persona: "warmSenior",
+        },
+      },
     });
   });
 
@@ -49,6 +57,22 @@ describe("parseImportProblemRequest", () => {
 });
 
 describe("parseGuideRequest", () => {
+  test("rejects invalid tutor settings", () => {
+    const imageDataUrl = pngDataUrl(32);
+    const result = parseGuideRequest({
+      problem: {
+        imageDataUrl,
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "我先加看看",
+      settings: { grade: "G9", guidanceMode: "standard", persona: "warmSenior" },
+    });
+    expect(result).toEqual({ ok: false, error: "AI 設定格式不正確。" });
+  });
+
   test("requires student text or a canvas snapshot", () => {
     const imageDataUrl = pngDataUrl(32);
     const result = parseGuideRequest({
