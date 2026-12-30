@@ -56,8 +56,12 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
         if (!parent) {
           return;
         }
-        const width = Math.max(1, Math.floor(parent.clientWidth));
-        const height = Math.max(1, Math.floor(parent.clientHeight));
+        const rect = parent.getBoundingClientRect();
+        if (rect.width < 10 || rect.height < 10) {
+          return;
+        }
+        const width = Math.floor(rect.width);
+        const height = Math.floor(rect.height);
         const dpr = window.devicePixelRatio || 1;
         canvas.width = Math.floor(width * dpr);
         canvas.height = Math.floor(height * dpr);

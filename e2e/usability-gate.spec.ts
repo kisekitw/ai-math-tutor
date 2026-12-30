@@ -70,6 +70,23 @@ async function countDarkPixels(page: Page) {
   });
 }
 
+async function assertLatestReplyInChatScroller(page: Page) {
+  const scroller = page.getByTestId("chat-scroller");
+  const latest = page.locator("article").filter({ hasText: "？" }).last();
+  await expect(latest).toBeVisible();
+  const scrollerBox = await scroller.boundingBox();
+  const replyBox = await latest.boundingBox();
+  expect(scrollerBox).not.toBeNull();
+  expect(replyBox).not.toBeNull();
+  if (!scrollerBox || !replyBox) {
+    throw new Error("chat scroller or latest reply missing");
+  }
+  expect(replyBox.y).toBeGreaterThanOrEqual(scrollerBox.y - 1);
+  expect(replyBox.y + replyBox.height).toBeLessThanOrEqual(
+    scrollerBox.y + scrollerBox.height + 1,
+  );
+}
+
 async function assertSubmitFullyClickable(page: Page) {
   const submit = page.getByRole("button", { name: "送出算式給老師" });
   await expect(submit).toBeVisible();
@@ -249,7 +266,6 @@ test.describe("Usability Gate", () => {
     const inkAfterTab = await countDarkPixels(page);
     expect(inkAfterTab).toBeGreaterThan(20);
 
-    await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole("button", { name: "送出算式給老師" }).click();
     const tutorReplies = page.locator("article").filter({ hasText: "？" });
     await expect(tutorReplies).toHaveCount(1);
@@ -260,6 +276,12 @@ test.describe("Usability Gate", () => {
     await page.getByLabel("想問老師的話").fill("我還在想常數項要怎麼處理。");
     await page.getByRole("button", { name: "送出", exact: true }).click();
     await expect(tutorReplies).toHaveCount(4);
+    await assertLatestReplyInChatScroller(page);
+    await page.getByRole("button", { name: "展開題目" }).click();
+    await assertLatestReplyInChatScroller(page);
+    await page.getByRole("button", { name: "收合題目" }).click();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
     const latest = tutorReplies.last();
     await expect(latest).toBeVisible();
     const replyBox = await latest.boundingBox();

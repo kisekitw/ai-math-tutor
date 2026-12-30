@@ -48,6 +48,7 @@ export function TutorWorkspace() {
   const sessionIdRef = useRef<string | null>(null);
   const guideAbortRef = useRef<AbortController | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollerRef = useRef<HTMLDivElement | null>(null);
 
   function resetLocalUi() {
     setProblemOpen(false);
@@ -66,8 +67,29 @@ export function TutorWorkspace() {
   const pending = state.phase === "ready" ? state.pending : false;
 
   useEffect(() => {
+    const scroller = chatScrollerRef.current;
+    if (!scroller) {
+      return;
+    }
+    scroller.scrollTop = scroller.scrollHeight;
     chatEndRef.current?.scrollIntoView({ block: "end" });
-  }, [turnCount, pending]);
+  }, [turnCount, pending, problemOpen, mobileTab]);
+
+  useEffect(() => {
+    const scroller = chatScrollerRef.current;
+    if (!scroller) {
+      return;
+    }
+    const observer = new ResizeObserver(() => {
+      const distanceFromBottom =
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      if (distanceFromBottom <= 48) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, [state.phase]);
 
   async function importFile(file: File) {
     const mimeType = normalizeMimeType(file.type);
@@ -360,7 +382,11 @@ export function TutorWorkspace() {
               <div className="border-b border-[var(--border)] px-4 py-3">
                 <h2 className="text-base font-medium">AI 家教</h2>
               </div>
-              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
+              <div
+                ref={chatScrollerRef}
+                data-testid="chat-scroller"
+                className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
+              >
                 {ready && ready.turns.length === 0 ? (
                   <p className="text-sm leading-6 text-[var(--ink-soft)]">
                     先在計算紙寫下步驟，再送給老師。老師會先肯定你做對的地方，再問你一個問題。
