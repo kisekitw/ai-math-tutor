@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="280" height="56" viewBox="0 0 280 56" role="img" aria-label="AI Math Tutor">
+  <g transform="translate(0 4)">
+    <rect width="48" height="48" rx="12" fill="#1b6b63"/>
+    <rect x="11" y="8" width="26" height="32" rx="3.2" fill="#fffdf9"/>
+    <circle cx="15.2" cy="14.2" r="1.35" fill="#cbbba3"/>
+    <circle cx="15.2" cy="20.2" r="1.35" fill="#cbbba3"/>
+    <circle cx="15.2" cy="26.2" r="1.35" fill="#cbbba3"/>
+    <circle cx="15.2" cy="32.2" r="1.35" fill="#cbbba3"/>
+    <path d="M19.2 10.4v27.2" stroke="#e0b4a8" stroke-width="1" stroke-dasharray="1.6 1.8"/>
+    <circle cx="23.4" cy="16.6" r="0.85" fill="#ddd3c2"/>
+    <circle cx="28.2" cy="16.6" r="0.85" fill="#ddd3c2"/>
+    <circle cx="33" cy="16.6" r="0.85" fill="#ddd3c2"/>
+    <circle cx="23.4" cy="21.4" r="0.85" fill="#ddd3c2"/>
+    <circle cx="28.2" cy="21.4" r="0.85" fill="#ddd3c2"/>
+    <circle cx="33" cy="21.4" r="0.85" fill="#ddd3c2"/>
+    <circle cx="23.4" cy="26.2" r="0.85" fill="#ddd3c2"/>
+    <circle cx="28.2" cy="26.2" r="0.85" fill="#ddd3c2"/>
+    <circle cx="33" cy="26.2" r="0.85" fill="#ddd3c2"/>
+    <path d="M22.2 30.6c3.4-1.8 6.6.4 10.4-1.2" stroke="#1b6b63" stroke-width="1.7" stroke-linecap="round"/>
+    <path d="M22.4 34.4h9.6" stroke="#262320" stroke-width="1.7" stroke-linecap="round"/>
+    <g transform="translate(29.2 27.4) rotate(38)">
+      <rect x="-1.7" y="-11.4" width="3.4" height="14.2" rx="1.1" fill="#e05a3a"/>
+      <path d="M-1.7 2.8h3.4l-1.7 3.4z" fill="#f4d2a8"/>
+      <path d="M-0.55 5.4h1.1l-.55 1.5z" fill="#262320"/>
+      <rect x="-1.7" y="-13.2" width="3.4" height="2.2" rx="0.6" fill="#c4472c"/>
+    </g>
+  </g>
+  <text x="60" y="36.5" fill="#1b6b63" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="26" font-weight="700" letter-spacing="-0.03em">AI Math Tutor</text>
+</svg>
