@@ -58,7 +58,7 @@
 
 ## Overview and why AI Math Tutor
 
-AI Math Tutor is a Traditional Chinese web app for guided math practice. A student brings a problem photo, writes on dotted paper, and talks with a tutor that asks the next question. The tutor prompt forbids giving the final answer or finishing the problem.
+AI Math Tutor is a Traditional Chinese web app for guided math practice. A student brings a problem photo, writes on dotted paper, and talks with a tutor that asks the next question. On normal turns the tutor prompt forbids giving the final answer or finishing the problem. If the student taps 這題不想了, the tutor writes the full worked solution and marks the problem 觀念卡關.
 
 Generic chat windows often print a full solution when a student pastes a problem. This app keeps the work on a calculation sheet and asks the student to take the next step.
 
@@ -66,8 +66,8 @@ Generic chat windows often print a full solution when a student pastes a problem
 | --- | --- | --- |
 | Problem input | Pasted text or an uploaded image in a chat thread | Photo, file picker, or drop on the upload card |
 | Student work | Typed messages | Handwriting on a dotted notebook canvas, plus optional typed follow-up |
-| Tutor reply | Often a full solution | One or two short sentences and one guiding question |
-| Final answer | Commonly included | The live prompt forbids the final answer and the unknown value |
+| Tutor reply | Often a full solution | One or two short sentences and one guiding question, until the student gives up |
+| Final answer | Commonly included | Hidden on normal turns, 給我提示, and 舉個例子. Shown after 這題不想了 |
 | Progress | Chat history | Topic sticker and an outcome badge: 解題中, 答對, 作答錯誤, or 觀念卡關 |
 
 Slice 1 is on `main`. Photo import, the three-color canvas, Socratic Gemini guidance, and topic and outcome tracking work today. Later slices are listed in [Roadmap](#roadmap).
@@ -78,7 +78,7 @@ Slice 1 is on `main`. Photo import, the three-color canvas, Socratic Gemini guid
 
 **Three-color dotted canvas.** The calculation sheet is dotted paper with a notebook margin. The student can draw with black `#262320`, teal `#1b6b63`, or coral `#e05a3a`, then erase, undo, or clear. Each stroke keeps its own ink color.
 
-**Socratic tutor.** 送出算式給老師 sends the canvas snapshot. Quick chips send 給我提示, 舉個例子, or 這題不想了. The tutor reply highlights one guiding question. Live mode uses Gemini `gemini-3.5-flash-lite` unless `GEMINI_MODEL` is set. `TUTOR_TEST_MODE=1` uses a deterministic mock tutor.
+**Socratic tutor.** 送出算式給老師 sends the canvas snapshot. Quick chips send 給我提示, 舉個例子, or 這題不想了. Hint and example turns highlight one guiding question and hide the final answer. 這題不想了 returns the worked solution, the final answer, and 觀念卡關. Live mode uses Gemini `gemini-3.5-flash-lite` unless `GEMINI_MODEL` is set. If that model returns HTTP 502, 503, or 504, the server retries once, then tries `GEMINI_FALLBACK_MODEL` (default `gemini-3.8-flash`). `TUTOR_TEST_MODE=1` uses a deterministic mock tutor.
 
 **Topic and outcome tracking.** After import, the header shows the topic and 解題中. A later tutor turn can set 答對, 作答錯誤, or 觀念卡關 when the model returns `suggestedOutcome`.
 
@@ -128,6 +128,7 @@ Open [http://localhost:3000](http://localhost:3000).
 | `TUTOR_TEST_MODE` | string | No | unset | Only the exact value `1` selects the mock tutor. Any other value, including empty, is ignored. |
 | `GEMINI_API_KEY` | string | Yes for live mode | unset | The value is trimmed. If `TUTOR_TEST_MODE` is not `1` and the key is missing or blank, `/api/problem/import` and `/api/tutor/guide` return HTTP 503 with `尚未設定家教服務。請在伺服器設定 GEMINI_API_KEY，或啟用 TUTOR_TEST_MODE=1。` |
 | `GEMINI_MODEL` | string | No | `gemini-3.5-flash-lite` | The value is trimmed. A blank value keeps the default model. |
+| `GEMINI_FALLBACK_MODEL` | string | No | `gemini-3.8-flash` | Used after the primary model still returns HTTP 502, 503, or 504 on retry. The value is trimmed. A blank value keeps the default fallback. If it matches `GEMINI_MODEL`, the server does not make a third call. |
 
 If `TUTOR_TEST_MODE=1`, the mock tutor runs even when `GEMINI_API_KEY` is set.
 

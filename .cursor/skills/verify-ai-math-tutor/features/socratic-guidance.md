@@ -26,7 +26,8 @@ Preconditions:
 - **Change ink.** Choose `珊瑚紅筆`. The next stroke uses coral `#e05a3a` and keeps that color after resize or a mobile tab switch.
 - **Submit work.** Choose `送出算式給老師`. The tutor reply is short natural Traditional Chinese and ends with one guiding question. It does not use a `下一步：` label.
 - **Follow up.** A hint chip keeps `解題中`. A real solving step such as `兩邊先減 3，得到 2x = 8。` can change the badge to `答對`.
-- **No answer leak.** The page does not show `x = 4` or `答案是`.
+- **No answer leak.** On normal turns, `給我提示`, and `舉個例子`, the page does not show `x = 4` or `答案是`.
+- **Give up.** Choose `這題不想了`. The tutor shows the worked steps and `x = 4`, and the badge becomes `觀念卡關`.
 
 ## Gotchas
 

@@ -53,3 +53,27 @@ test("student imports a problem, writes steps, and gets Socratic guidance", asyn
   await expect(page.getByText("答對")).toBeVisible();
   await expect(page.getByText("解題中")).toHaveCount(0);
 });
+
+test("giving up shows the worked solution and marks the problem stuck", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.getByTestId("problem-file-input").setInputFiles(problemImage);
+  await expect(page.getByText("解題中")).toBeVisible();
+
+  await page.getByRole("button", { name: "給我提示" }).click();
+  await expect(page.getByText("左邊現在是 2x + 3。")).toBeVisible();
+  await expect(page.getByText("x = 4")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "舉個例子" }).click();
+  await expect(page.getByText("先看一題像的")).toBeVisible();
+  await expect(page.getByText("x = 4")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "這題不想了" }).click();
+  await expect(page.getByText("x = 4")).toBeVisible();
+  await expect(page.getByText("2x = 8")).toBeVisible();
+  await expect(page.getByText("觀念卡關")).toBeVisible();
+  await expect(page.getByText("解題中")).toHaveCount(0);
+  await expect(page.getByText("學生表示")).toHaveCount(0);
+});
