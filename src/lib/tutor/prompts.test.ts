@@ -3,7 +3,16 @@ import {
   buildGuideUserPrompt,
   formatTutorTurnText,
   SOCRATIC_SYSTEM_PROMPT,
+  WORKED_SOLUTION_SYSTEM_PROMPT,
+  studentGaveUp,
 } from "./prompts";
+
+const sampleProblem = {
+  imageDataUrl: "data:image/png;base64,aaa",
+  mimeType: "image/png" as const,
+  extractedText: "解方程式：2x + 3 = 11",
+  topic: "一元一次方程式",
+};
 
 test("Socratic prompt forbids revealing the final answer", () => {
   expect(SOCRATIC_SYSTEM_PROMPT).toContain("不可說出最終答案");
@@ -19,14 +28,26 @@ test("Socratic prompt bans AI-sloppy tutor speech", () => {
   expect(SOCRATIC_SYSTEM_PROMPT).not.toContain("先具體肯定學生已經做對的地方");
 });
 
+test("Socratic prompt talks to the student as 你 and bans third-person notes", () => {
+  expect(SOCRATIC_SYSTEM_PROMPT).toContain("一律用「你」直接對學生說話");
+  expect(SOCRATIC_SYSTEM_PROMPT).toContain("不要寫「學生表示」");
+  expect(SOCRATIC_SYSTEM_PROMPT).toContain("「學生似乎」");
+  expect(SOCRATIC_SYSTEM_PROMPT).toContain("「該生」");
+  expect(SOCRATIC_SYSTEM_PROMPT).toContain("nextMicroStep 預設空字串");
+});
+
+test("worked-solution prompt gives the full answer and talks as 你", () => {
+  expect(WORKED_SOLUTION_SYSTEM_PROMPT).toContain("完整逐步解答");
+  expect(WORKED_SOLUTION_SYSTEM_PROMPT).toContain("最終答案");
+  expect(WORKED_SOLUTION_SYSTEM_PROMPT).toContain("conceptStuck");
+  expect(WORKED_SOLUTION_SYSTEM_PROMPT).toContain("一律用「你」直接對學生說話");
+  expect(WORKED_SOLUTION_SYSTEM_PROMPT).toContain("不要寫「學生表示」");
+  expect(WORKED_SOLUTION_SYSTEM_PROMPT).not.toContain("不可說出最終答案");
+});
+
 test("guide user prompt repeats the no-answer constraint", () => {
   const prompt = buildGuideUserPrompt({
-    problem: {
-      imageDataUrl: "data:image/png;base64,aaa",
-      mimeType: "image/png",
-      extractedText: "解方程式：2x + 3 = 11",
-      topic: "一元一次方程式",
-    },
+    problem: sampleProblem,
     turns: [],
     studentText: "我先減 3",
   });
@@ -35,6 +56,32 @@ test("guide user prompt repeats the no-answer constraint", () => {
   expect(prompt).toContain("直接問一個引導問題");
   expect(prompt).not.toContain("x = 4");
   expect(prompt).not.toContain("下一步：");
+});
+
+test("hint and example turns keep the Socratic no-answer constraint", () => {
+  for (const studentText of ["給我提示", "舉個例子"]) {
+    const prompt = buildGuideUserPrompt({
+      problem: sampleProblem,
+      turns: [],
+      studentText,
+    });
+    expect(studentGaveUp(studentText)).toBe(false);
+    expect(prompt).toContain("不可透露最終答案");
+    expect(prompt).not.toContain("完整逐步解答");
+  }
+});
+
+test("give-up turns ask for the worked solution and final answer", () => {
+  expect(studentGaveUp("這題不想了")).toBe(true);
+  const prompt = buildGuideUserPrompt({
+    problem: sampleProblem,
+    turns: [],
+    studentText: "這題不想了",
+  });
+  expect(prompt).toContain("完整逐步解答");
+  expect(prompt).toContain("最終答案");
+  expect(prompt).toContain("conceptStuck");
+  expect(prompt).not.toContain("不可透露最終答案");
 });
 
 test("tutor turn text stays natural prose without a 下一步 label", () => {

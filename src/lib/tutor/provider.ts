@@ -3,6 +3,8 @@ import {
   buildImportUserPrompt,
   IMPORT_SYSTEM_PROMPT,
   SOCRATIC_SYSTEM_PROMPT,
+  WORKED_SOLUTION_SYSTEM_PROMPT,
+  studentGaveUp,
 } from "./prompts";
 import {
   MODEL_RESPONSE_MESSAGE,
@@ -29,6 +31,14 @@ export type ProviderResolution =
   | { ok: false; status: 503; error: string };
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_RETRY_BACKOFF_MS = 800;
+
+export type GeminiTutorOptions = {
+  fallbackModel?: string;
+  retryBackoffMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+};
 
 export function resolveTutorProvider(
   env: NodeJS.ProcessEnv = process.env,
@@ -40,7 +50,17 @@ export function resolveTutorProvider(
   const apiKey = env.GEMINI_API_KEY?.trim();
   if (apiKey) {
     const model = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
-    return { ok: true, provider: new GeminiTutorProvider(apiKey, model) };
+    const fallbackModel =
+      env.GEMINI_FALLBACK_MODEL?.trim() || DEFAULT_GEMINI_FALLBACK_MODEL;
+    const retryBackoffMs =
+      env.NODE_ENV === "test" || env.VITEST ? 0 : DEFAULT_GEMINI_RETRY_BACKOFF_MS;
+    return {
+      ok: true,
+      provider: new GeminiTutorProvider(apiKey, model, {
+        fallbackModel,
+        retryBackoffMs,
+      }),
+    };
   }
 
   return { ok: false, status: 503, error: TUTOR_UNCONFIGURED_MESSAGE };
@@ -60,10 +80,11 @@ export class MockTutorProvider implements TutorProvider {
     const studentTurns = request.turns.filter((turn) => turn.role === "student");
     const latest = request.studentText;
 
-    if (latest.includes("這題不想了")) {
+    if (studentGaveUp(latest)) {
       return {
-        observation: "好，這題先跳過沒關係。",
-        hintQuestion: "等一下想回來寫的時候，我們先看題目要算什麼好嗎？",
+        observation:
+          "沒關係，我們把這題一起看完。兩邊先減 3，得到 2x = 8。兩邊再一起除以 2。",
+        hintQuestion: "所以這題的答案是 x = 4。",
         nextMicroStep: "",
         isSolved: false,
         suggestedOutcome: "conceptStuck",
@@ -117,15 +138,29 @@ export class MockTutorProvider implements TutorProvider {
 }
 
 export class GeminiTutorProvider implements TutorProvider {
+  private readonly fallbackModel: string;
+  private readonly retryBackoffMs: number;
+  private readonly sleep: (ms: number) => Promise<void>;
+
   constructor(
     private readonly apiKey: string,
     private readonly model: string = DEFAULT_GEMINI_MODEL,
-  ) {}
+    options: GeminiTutorOptions = {},
+  ) {
+    this.fallbackModel =
+      options.fallbackModel?.trim() || DEFAULT_GEMINI_FALLBACK_MODEL;
+    this.retryBackoffMs =
+      options.retryBackoffMs ?? DEFAULT_GEMINI_RETRY_BACKOFF_MS;
+    this.sleep = options.sleep ?? defaultSleep;
+  }
 
   async importProblem(request: ImportProblemRequest): Promise<ProblemAsset> {
     const raw = await generateGeminiJson({
       apiKey: this.apiKey,
       model: this.model,
+      fallbackModel: this.fallbackModel,
+      retryBackoffMs: this.retryBackoffMs,
+      sleep: this.sleep,
       systemPrompt: IMPORT_SYSTEM_PROMPT,
       userPrompt: buildImportUserPrompt(),
       images: [
@@ -165,10 +200,16 @@ export class GeminiTutorProvider implements TutorProvider {
       });
     }
 
+    const gaveUp = studentGaveUp(request.studentText);
     const raw = await generateGeminiJson({
       apiKey: this.apiKey,
       model: this.model,
-      systemPrompt: SOCRATIC_SYSTEM_PROMPT,
+      fallbackModel: this.fallbackModel,
+      retryBackoffMs: this.retryBackoffMs,
+      sleep: this.sleep,
+      systemPrompt: gaveUp
+        ? WORKED_SOLUTION_SYSTEM_PROMPT
+        : SOCRATIC_SYSTEM_PROMPT,
       userPrompt: buildGuideUserPrompt(request),
       images,
       schema: {
@@ -200,14 +241,21 @@ type GeminiImage = {
   dataUrl: string;
 };
 
-async function generateGeminiJson(input: {
+type GeminiJsonInput = {
   apiKey: string;
   model: string;
+  fallbackModel: string;
+  retryBackoffMs: number;
+  sleep: (ms: number) => Promise<void>;
   systemPrompt: string;
   userPrompt: string;
   images: GeminiImage[];
   schema: Record<string, unknown>;
-}): Promise<unknown> {
+};
+
+const RETRYABLE_GEMINI_STATUSES = new Set([502, 503, 504]);
+
+async function generateGeminiJson(input: GeminiJsonInput): Promise<unknown> {
   const parts: Array<Record<string, unknown>> = [{ text: input.userPrompt }];
   for (const image of input.images) {
     parts.push({
@@ -218,46 +266,98 @@ async function generateGeminiJson(input: {
     });
   }
 
+  const body = JSON.stringify({
+    systemInstruction: {
+      parts: [{ text: input.systemPrompt }],
+    },
+    contents: [{ role: "user", parts }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseSchema: input.schema,
+    },
+  });
+
+  const first = await requestGeminiJson(input, input.model, 1, body);
+  if (first.ok) {
+    return first.value;
+  }
+  if (!RETRYABLE_GEMINI_STATUSES.has(first.status)) {
+    throw first.error;
+  }
+
+  await input.sleep(input.retryBackoffMs);
+
+  const second = await requestGeminiJson(input, input.model, 2, body);
+  if (second.ok) {
+    return second.value;
+  }
+  if (!RETRYABLE_GEMINI_STATUSES.has(second.status)) {
+    throw second.error;
+  }
+
+  const fallbackModel = input.fallbackModel.trim();
+  if (fallbackModel.length === 0 || fallbackModel === input.model) {
+    throw second.error;
+  }
+
+  const fallback = await requestGeminiJson(input, fallbackModel, 1, body);
+  if (fallback.ok) {
+    return fallback.value;
+  }
+  throw fallback.error;
+}
+
+async function requestGeminiJson(
+  input: GeminiJsonInput,
+  model: string,
+  attempt: number,
+  body: string,
+): Promise<
+  | { ok: true; value: unknown }
+  | { ok: false; status: number; error: Error }
+> {
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${input.model}:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-goog-api-key": input.apiKey,
       },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: input.systemPrompt }],
-        },
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: input.schema,
-        },
-      }),
+      body,
     },
   );
 
   if (!response.ok) {
     const detail = await readGeminiErrorDetail(response);
     console.error("Gemini generateContent failed", {
-      model: input.model,
+      model,
+      attempt,
       status: response.status,
       statusText: response.statusText,
       detail,
     });
-    throw new Error(geminiHttpErrorMessage(response.status, detail));
+    return {
+      ok: false,
+      status: response.status,
+      error: new Error(geminiHttpErrorMessage(response.status, detail)),
+    };
   }
 
   const payload: unknown = await response.json();
   const text = readGeminiText(payload);
   try {
     const parsedJson: unknown = JSON.parse(stripJsonFence(text));
-    return parsedJson;
+    return { ok: true, value: parsedJson };
   } catch {
     throw new Error(MODEL_RESPONSE_MESSAGE);
   }
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function readGeminiText(payload: unknown): string {

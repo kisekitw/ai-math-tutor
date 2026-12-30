@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  DEFAULT_GEMINI_MODEL,
   GeminiTutorProvider,
   MockTutorProvider,
   resolveTutorProvider,
   toStudentFacingError,
 } from "./provider";
+import { formatTutorTurnText } from "./prompts";
 import type { GuideRequest, ImportProblemRequest } from "./types";
 
 const baseRequest: GuideRequest = {
@@ -49,13 +52,31 @@ describe("MockTutorProvider", () => {
     expect(guidance.nextMicroStep).toBe("");
   });
 
-  test("marks conceptStuck when the student wants to stop", async () => {
+  test("gives the worked solution and marks conceptStuck when the student gives up", async () => {
     const provider = new MockTutorProvider();
     const guidance = await provider.guide({
       ...baseRequest,
       studentText: "這題不想了",
     });
+    const reply = formatTutorTurnText(guidance);
     expect(guidance.suggestedOutcome).toBe("conceptStuck");
+    expect(guidance.isSolved).toBe(false);
+    expect(reply).toContain("2x = 8");
+    expect(reply).toContain("x = 4");
+    expect(reply).not.toContain("學生表示");
+  });
+
+  test("hint and example replies still hide the final answer", async () => {
+    const provider = new MockTutorProvider();
+    for (const studentText of ["給我提示", "舉個例子"]) {
+      const guidance = await provider.guide({
+        ...baseRequest,
+        studentText,
+      });
+      const reply = formatTutorTurnText(guidance);
+      expect(guidance.suggestedOutcome).toBeUndefined();
+      expect(reply).not.toContain("x = 4");
+    }
   });
 
   test("marks correct only after a real solving step", async () => {
@@ -123,10 +144,30 @@ function geminiErrorResponse(
   });
 }
 
-function requestedModel(fetchMock: ReturnType<typeof vi.fn>): string {
-  const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
+function requestedModel(fetchMock: ReturnType<typeof vi.fn>, callIndex = 0): string {
+  const url = String(fetchMock.mock.calls[callIndex]?.[0] ?? "");
   const match = /\/models\/([^/:]+):generateContent/.exec(url);
   return match?.[1] ?? "";
+}
+
+function geminiUnavailableResponse(): Response {
+  return geminiErrorResponse(503, "Service Unavailable", {
+    error: {
+      code: 503,
+      message: "This model is currently experiencing high demand",
+      status: "UNAVAILABLE",
+    },
+  });
+}
+
+function instantRetryProvider(
+  fallbackModel = DEFAULT_GEMINI_FALLBACK_MODEL,
+): GeminiTutorProvider {
+  return new GeminiTutorProvider(TEST_API_KEY, DEFAULT_GEMINI_MODEL, {
+    fallbackModel,
+    retryBackoffMs: 0,
+    sleep: async () => {},
+  });
 }
 
 describe("GeminiTutorProvider", () => {
@@ -221,8 +262,10 @@ describe("GeminiTutorProvider", () => {
 
       expect(errorSpy).toHaveBeenCalledTimes(1);
       const logged = errorSpy.mock.calls[0];
+      expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(logged?.[1]).toEqual({
         model: "gemini-3.5-flash-lite",
+        attempt: 1,
         status,
         statusText,
         detail: `${statusText.toUpperCase().replaceAll(" ", "_")}: Gemini rejected the request with ${status}`,
@@ -250,5 +293,194 @@ describe("GeminiTutorProvider", () => {
       "Gemini API 金鑰無效或權限不足，請檢查伺服器設定的 GEMINI_API_KEY。",
     );
     expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(TEST_API_KEY);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  test("retries the primary model after a transient 503, then succeeds", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(geminiUnavailableResponse())
+      .mockResolvedValueOnce(geminiSuccessResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sleep = vi.fn().mockResolvedValue(undefined);
+
+    const provider = new GeminiTutorProvider(TEST_API_KEY, DEFAULT_GEMINI_MODEL, {
+      retryBackoffMs: 0,
+      sleep,
+    });
+    await expect(provider.importProblem(importRequest)).resolves.toMatchObject({
+      topic: "一元一次方程式",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(requestedModel(fetchMock, 0)).toBe("gemini-3.5-flash-lite");
+    expect(requestedModel(fetchMock, 1)).toBe("gemini-3.5-flash-lite");
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(sleep).toHaveBeenCalledWith(0);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy.mock.calls[0]?.[1]).toEqual({
+      model: "gemini-3.5-flash-lite",
+      attempt: 1,
+      status: 503,
+      statusText: "Service Unavailable",
+      detail: "UNAVAILABLE: This model is currently experiencing high demand",
+    });
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(TEST_API_KEY);
+  });
+
+  test("falls back to gemini-3.8-flash after the primary model stays unavailable", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(geminiUnavailableResponse())
+      .mockResolvedValueOnce(geminiUnavailableResponse())
+      .mockResolvedValueOnce(geminiSuccessResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const provider = instantRetryProvider();
+    await expect(provider.importProblem(importRequest)).resolves.toMatchObject({
+      topic: "一元一次方程式",
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(requestedModel(fetchMock, 0)).toBe("gemini-3.5-flash-lite");
+    expect(requestedModel(fetchMock, 1)).toBe("gemini-3.5-flash-lite");
+    expect(requestedModel(fetchMock, 2)).toBe("gemini-3.8-flash");
+    expect(errorSpy).toHaveBeenCalledTimes(2);
+    expect(errorSpy.mock.calls[1]?.[1]).toMatchObject({
+      model: "gemini-3.5-flash-lite",
+      attempt: 2,
+      status: 503,
+    });
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(TEST_API_KEY);
+  });
+
+  test("uses the GEMINI_FALLBACK_MODEL environment override", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(geminiUnavailableResponse())
+      .mockResolvedValueOnce(geminiUnavailableResponse())
+      .mockResolvedValueOnce(geminiSuccessResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const resolved = resolveTutorProvider({
+      NODE_ENV: "test",
+      GEMINI_API_KEY: TEST_API_KEY,
+      GEMINI_FALLBACK_MODEL: "  gemini-3.8-flash-preview  ",
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+
+    await resolved.provider.importProblem(importRequest);
+    expect(requestedModel(fetchMock, 2)).toBe("gemini-3.8-flash-preview");
+  });
+
+  test.each([502, 504])(
+    "retries and falls back on HTTP %s",
+    async (status) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          geminiErrorResponse(status, "Gateway Error", {
+            error: { code: status, message: "temporary", status: "UNAVAILABLE" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          geminiErrorResponse(status, "Gateway Error", {
+            error: { code: status, message: "temporary", status: "UNAVAILABLE" },
+          }),
+        )
+        .mockResolvedValueOnce(geminiSuccessResponse());
+      vi.stubGlobal("fetch", fetchMock);
+      vi.spyOn(console, "error").mockImplementation(() => {});
+
+      await expect(instantRetryProvider().importProblem(importRequest)).resolves.toMatchObject({
+        topic: "一元一次方程式",
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(requestedModel(fetchMock, 2)).toBe("gemini-3.8-flash");
+    },
+  );
+
+  test("guide uses the worked-solution prompt only after the student gives up", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        systemInstruction?: { parts?: Array<{ text?: string }> };
+      };
+      const systemPrompt = body.systemInstruction?.parts?.[0]?.text ?? "";
+      const gaveUp = systemPrompt.includes("完整逐步解答");
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify(
+                      gaveUp
+                        ? {
+                            observation:
+                              "沒關係，我們把這題一起看完。兩邊先減 3，得到 2x = 8。兩邊再除以 2。",
+                            hintQuestion: "所以答案是 x = 4。",
+                            nextMicroStep: "",
+                            isSolved: false,
+                            suggestedOutcome: "conceptStuck",
+                          }
+                        : {
+                            observation: "看到你的算式了。",
+                            hintQuestion: "你打算先動哪一個？",
+                            nextMicroStep: "",
+                            isSolved: false,
+                          },
+                    ),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = instantRetryProvider();
+    const socratic = await provider.guide({
+      ...baseRequest,
+      studentText: "給我提示",
+    });
+    expect(socratic.hintQuestion).toBe("你打算先動哪一個？");
+    expect(socratic.suggestedOutcome).toBeUndefined();
+
+    const givenUp = await provider.guide({
+      ...baseRequest,
+      studentText: "這題不想了",
+    });
+    expect(givenUp.suggestedOutcome).toBe("conceptStuck");
+    expect(formatTutorTurnText(givenUp)).toContain("x = 4");
+
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      systemInstruction?: { parts?: Array<{ text?: string }> };
+    };
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body ?? "{}")) as {
+      systemInstruction?: { parts?: Array<{ text?: string }> };
+    };
+    expect(firstBody.systemInstruction?.parts?.[0]?.text).toContain("不可說出最終答案");
+    expect(secondBody.systemInstruction?.parts?.[0]?.text).toContain("完整逐步解答");
+  });
+
+  test("does not fall back when the fallback model matches the primary model", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(geminiUnavailableResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(
+      instantRetryProvider(DEFAULT_GEMINI_MODEL).importProblem(importRequest),
+    ).rejects.toThrow("家教服務暫時無法使用，請稍後再試（狀態碼 503）。");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
