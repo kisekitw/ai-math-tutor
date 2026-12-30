@@ -13,19 +13,26 @@ export type HandwritingCanvasHandle = {
   exportPngDataUrl: () => string;
 };
 
+export type PenColor = "#262320" | "#1b6b63" | "#e05a3a";
+
 type Tool = "pen" | "eraser";
 
 type Point = { x: number; y: number };
 
-type Stroke = {
-  tool: Tool;
-  points: Point[];
-};
+type Stroke =
+  | { tool: "pen"; color: PenColor; points: Point[] }
+  | { tool: "eraser"; points: Point[] };
 
-const PEN_COLOR = "#1f2328";
-const PAPER_COLOR = "#ffffff";
-const DOT_COLOR = "#dddee1";
-const DOT_SPACING = 19;
+const DEFAULT_PEN_COLOR: PenColor = "#262320";
+const PAPER_COLOR = "#fffdf9";
+const DOT_COLOR = "#ddd3c2";
+const DOT_SPACING = 20;
+
+const PEN_SWATCHES: { color: PenColor; label: string }[] = [
+  { color: "#262320", label: "黑色筆" },
+  { color: "#1b6b63", label: "藍綠筆" },
+  { color: "#e05a3a", label: "珊瑚紅筆" },
+];
 
 export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
   function HandwritingCanvas(_props, ref) {
@@ -33,6 +40,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
     const strokesRef = useRef<Stroke[]>([]);
     const currentStrokeRef = useRef<Stroke | null>(null);
     const [tool, setTool] = useState<Tool>("pen");
+    const [penColor, setPenColor] = useState<PenColor>(DEFAULT_PEN_COLOR);
     const [, setStrokeCount] = useState(0);
 
     useImperativeHandle(ref, () => ({
@@ -97,10 +105,10 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
         return;
       }
       canvas.setPointerCapture(event.pointerId);
-      currentStrokeRef.current = {
-        tool,
-        points: [pointerPosition(event)],
-      };
+      currentStrokeRef.current =
+        tool === "eraser"
+          ? { tool: "eraser", points: [pointerPosition(event)] }
+          : { tool: "pen", color: penColor, points: [pointerPosition(event)] };
     }
 
     function handlePointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -149,10 +157,15 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
       redraw(canvas, []);
     }
 
+    function choosePen(color: PenColor) {
+      setPenColor(color);
+      setTool("pen");
+    }
+
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-nowrap items-center gap-2"
           role="toolbar"
           aria-label="計算紙工具"
         >
@@ -176,8 +189,15 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
           <ToolButton label="清除" onClick={clear}>
             <ClearIcon />
           </ToolButton>
+          <div className="ml-1 hidden items-center gap-2 md:flex">
+            <PenColorButtons
+              penColor={penColor}
+              tool={tool}
+              onChoose={choosePen}
+            />
+          </div>
         </div>
-        <div className="paper-dots relative min-h-[160px] min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
+        <div className="paper-dots notebook-pad relative min-h-[160px] min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
           <canvas
             ref={canvasRef}
             className="block h-full w-full touch-none"
@@ -187,11 +207,57 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
             onPointerUp={endStroke}
             onPointerCancel={endStroke}
           />
+          <div className="absolute top-2 right-2 z-10 flex flex-col gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-1 md:hidden">
+            <PenColorButtons
+              penColor={penColor}
+              tool={tool}
+              onChoose={choosePen}
+            />
+          </div>
         </div>
       </div>
     );
   },
 );
+
+function PenColorButtons({
+  penColor,
+  tool,
+  onChoose,
+}: {
+  penColor: PenColor;
+  tool: Tool;
+  onChoose: (color: PenColor) => void;
+}) {
+  return (
+    <>
+      {PEN_SWATCHES.map((swatch) => {
+        const selected = tool === "pen" && penColor === swatch.color;
+        return (
+          <button
+            key={swatch.color}
+            type="button"
+            aria-label={swatch.label}
+            title={swatch.label}
+            aria-pressed={selected}
+            onClick={() => onChoose(swatch.color)}
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-[6px] border ${
+              selected
+                ? "border-[var(--ink)] bg-[var(--surface)] ring-2 ring-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface)]"
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className="h-5 w-5 rounded-full"
+              style={{ backgroundColor: swatch.color }}
+            />
+          </button>
+        );
+      })}
+    </>
+  );
+}
 
 function ToolButton({
   label,
@@ -211,9 +277,9 @@ function ToolButton({
       title={label}
       aria-pressed={pressed}
       onClick={onClick}
-      className={`inline-flex h-11 w-11 items-center justify-center rounded-[6px] border ${
+      className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[6px] border ${
         pressed
-          ? "border-[var(--navy)] bg-[var(--navy-soft)] text-[var(--navy)]"
+          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
           : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"
       }`}
     >
@@ -234,8 +300,8 @@ function redraw(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   context.fillStyle = PAPER_COLOR;
   context.fillRect(0, 0, width, height);
   context.fillStyle = DOT_COLOR;
-  for (let x = 8; x < width; x += DOT_SPACING) {
-    for (let y = 8; y < height; y += DOT_SPACING) {
+  for (let x = 10; x < width; x += DOT_SPACING) {
+    for (let y = 10; y < height; y += DOT_SPACING) {
       context.beginPath();
       context.arc(x, y, 1.1, 0, Math.PI * 2);
       context.fill();
@@ -262,7 +328,7 @@ function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
     context.strokeStyle = PAPER_COLOR;
     context.lineWidth = 18;
   } else {
-    context.strokeStyle = PEN_COLOR;
+    context.strokeStyle = stroke.color;
     context.lineWidth = 2.4;
   }
 

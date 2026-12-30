@@ -250,13 +250,13 @@ export function TutorWorkspace() {
     <div className="flex h-dvh min-w-0 flex-col overflow-hidden bg-[var(--ground)] text-[var(--ink)]">
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="flex min-h-14 w-full min-w-0 flex-wrap items-center gap-2 px-4 py-2 md:px-5">
-          <h1 className="order-1 mr-auto text-base font-medium text-[var(--navy)]">
+          <h1 className="order-1 mr-auto text-base font-medium text-[var(--accent)]">
             AI 數學家教
           </h1>
           {ready ? (
             <>
               <div className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 md:order-2 md:ml-auto md:w-auto">
-                <span className="rounded-[6px] bg-[var(--navy-soft)] px-2.5 py-1 text-sm text-[var(--navy)]">
+                <span className="topic-sticker px-2.5 py-1 text-sm">
                   {ready.problem.topic}
                 </span>
                 <OutcomeBadge outcome={ready.outcome} />
@@ -279,7 +279,7 @@ export function TutorWorkspace() {
       {state.phase === "empty" || state.phase === "importing" ? (
         <main className="flex flex-1 items-center justify-center px-4 py-8">
           <div
-            className="w-full max-w-lg rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center"
+            className="washi-upload w-full max-w-lg rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center"
             onDragOver={(event) => event.preventDefault()}
             onDrop={onDrop}
           >
@@ -288,7 +288,7 @@ export function TutorWorkspace() {
               支援 JPG、PNG，最大 5MB
             </p>
             {state.phase === "importing" ? (
-              <p className="mt-6 text-[var(--navy)]">正在辨識題目…</p>
+              <p className="mt-6 text-[var(--accent)]">正在辨識題目…</p>
             ) : null}
             {state.phase === "empty" && state.error ? (
               <p className="mt-4 text-[var(--bad)]" role="alert">
@@ -298,7 +298,7 @@ export function TutorWorkspace() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <button
                 type="button"
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white hover:bg-[var(--accent-hover)]"
                 onClick={() => cameraInputRef.current?.click()}
               >
                 拍照
@@ -367,7 +367,7 @@ export function TutorWorkspace() {
                   type="button"
                   disabled={ready?.pending}
                   onClick={() => void sendGuide("", true)}
-                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white disabled:opacity-60"
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
                 >
                   送出算式給老師
                 </button>
@@ -375,7 +375,7 @@ export function TutorWorkspace() {
             </section>
 
             <section
-              className={`min-h-0 min-w-0 flex-col bg-[var(--surface)] md:flex md:w-[45%] ${
+              className={`washi-pane min-h-0 min-w-0 flex-col bg-[var(--surface)] md:flex md:w-[45%] ${
                 mobileTab === "chat" ? "flex flex-1" : "hidden md:flex"
               }`}
             >
@@ -385,7 +385,7 @@ export function TutorWorkspace() {
               <div
                 ref={chatScrollerRef}
                 data-testid="chat-scroller"
-                className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
+                className="lined-paper flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4"
               >
                 {ready && ready.turns.length === 0 ? (
                   <p className="text-sm leading-6 text-[var(--ink-soft)]">
@@ -397,11 +397,11 @@ export function TutorWorkspace() {
                     key={turn.id}
                     className={`max-w-[95%] rounded-[10px] px-3 py-2 text-sm leading-6 ${
                       turn.role === "tutor"
-                        ? "bg-[var(--navy-soft)] text-[var(--ink)]"
-                        : "ml-auto bg-[var(--ground)]"
+                        ? "border border-[var(--border)] bg-[var(--accent-soft)] text-[var(--ink)]"
+                        : "ml-auto border border-[var(--border)] bg-[var(--surface)]"
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{turn.text}</p>
+                    <TutorTurnBody turn={turn} />
                   </article>
                 ))}
                 {ready?.pending ? (
@@ -448,7 +448,7 @@ export function TutorWorkspace() {
                   <button
                     type="submit"
                     disabled={ready?.pending}
-                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white disabled:opacity-60"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
                   >
                     送出
                   </button>
@@ -472,11 +472,11 @@ function ProblemBar({
   onToggle: () => void;
 }) {
   return (
-    <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
+    <div className="washi-bar border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <button
           type="button"
-          className="inline-flex min-h-11 shrink-0 items-center rounded-[6px] px-2 text-sm text-[var(--navy)]"
+          className="inline-flex min-h-11 shrink-0 items-center rounded-[6px] px-2 text-sm text-[var(--accent)]"
           onClick={onToggle}
         >
           {open ? "收合題目" : "展開題目"}
@@ -500,7 +500,9 @@ function ProblemBar({
             unoptimized
             className="max-h-36 w-full rounded-[10px] border border-[var(--border)] object-contain md:max-h-48"
           />
-          <p className="text-sm leading-6">{problem.extractedText}</p>
+          <p className="text-sm leading-6">
+            <span className="highlight-swipe">{problem.extractedText}</span>
+          </p>
         </div>
       ) : null}
     </div>
@@ -522,7 +524,7 @@ function TabButton({
       onClick={onClick}
       className={`inline-flex min-h-11 flex-1 items-center justify-center rounded-[6px] px-3 text-sm ${
         selected
-          ? "bg-[var(--navy)] text-white"
+          ? "bg-[var(--accent)] text-white"
           : "border border-[var(--border)] bg-[var(--surface)]"
       }`}
     >
@@ -538,16 +540,40 @@ function OutcomeBadge({
 }) {
   const label = outcomeLabel(outcome);
   const tone =
-    outcome === "correct"
-      ? "bg-[var(--ok-soft)] text-[var(--ok)]"
+    outcome === "correct" || outcome === "in_progress"
+      ? "border-[var(--ok)] bg-[var(--ok-soft)] text-[var(--ok)]"
       : outcome === "incorrect"
-        ? "bg-[var(--bad-soft)] text-[var(--bad)]"
-        : outcome === "conceptStuck"
-          ? "border border-[var(--star)] bg-[var(--surface)] text-[var(--star)]"
-          : "bg-[var(--navy-soft)] text-[var(--navy)]";
+        ? "border-[var(--bad)] bg-[var(--bad-soft)] text-[var(--bad)]"
+        : "border-[var(--star)] bg-[var(--star-soft)] text-[var(--star)]";
 
   return (
-    <span className={`rounded-[6px] px-2.5 py-1 text-sm ${tone}`}>{label}</span>
+    <span className={`stamp-badge px-2.5 py-1 text-sm ${tone}`}>{label}</span>
+  );
+}
+
+function TutorTurnBody({ turn }: { turn: TutorTurn }) {
+  if (turn.role !== "tutor" || !turn.guidance) {
+    return <p className="whitespace-pre-wrap">{turn.text}</p>;
+  }
+
+  const observation = turn.guidance.observation.trim();
+  const hintQuestion = turn.guidance.hintQuestion.trim();
+  const nextMicroStep = turn.guidance.nextMicroStep.trim();
+  const showNext =
+    nextMicroStep.length > 0 &&
+    nextMicroStep !== observation &&
+    nextMicroStep !== hintQuestion;
+
+  return (
+    <div className="whitespace-pre-wrap">
+      {observation ? <p>{observation}</p> : null}
+      {hintQuestion ? (
+        <p className={observation ? "mt-2" : ""}>
+          <span className="highlight-swipe">{hintQuestion}</span>
+        </p>
+      ) : null}
+      {showNext ? <p className="mt-2">{nextMicroStep}</p> : null}
+    </div>
   );
 }
 
