@@ -1,7 +1,5 @@
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-
-const problemImage = path.join(__dirname, "fixtures", "problem.png");
+import { chooseProblemImage, importProblem } from "./helpers";
 
 async function assertNoHorizontalOverflow(page: Page) {
   const overflow = await page.evaluate(() => {
@@ -41,12 +39,6 @@ async function assertTapTargets(page: Page) {
       });
   });
   expect(tooSmall).toEqual([]);
-}
-
-async function importProblem(page: Page) {
-  await page.getByTestId("problem-file-input").setInputFiles(problemImage);
-  await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
-  await expect(page.getByTestId("problem-preview")).toBeVisible();
 }
 
 async function countDarkPixels(page: Page) {
@@ -123,7 +115,16 @@ test.describe("Usability Gate", () => {
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
 
-    await importProblem(page);
+    await chooseProblemImage(page);
+    await assertNoHorizontalOverflow(page);
+    await assertTapTargets(page);
+    await page.getByRole("button", { name: "直接用整張" }).click();
+    await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    await assertTapTargets(page);
+
+    await page.getByRole("button", { name: "← 學習中心" }).click();
+    await expect(page.getByTestId("learning-center")).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
 
@@ -144,7 +145,11 @@ test.describe("Usability Gate", () => {
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
 
-    await importProblem(page);
+    await chooseProblemImage(page);
+    await assertNoHorizontalOverflow(page);
+    await assertTapTargets(page);
+    await page.getByRole("button", { name: "直接用整張" }).click();
+    await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
     await page.getByRole("button", { name: "展開題目" }).click();
@@ -153,6 +158,11 @@ test.describe("Usability Gate", () => {
     await assertSubmitFullyClickable(page);
     await page.getByRole("button", { name: "收合題目" }).click();
     await page.getByRole("button", { name: "家教對話" }).click();
+    await assertNoHorizontalOverflow(page);
+    await assertTapTargets(page);
+
+    await page.getByRole("button", { name: "← 學習中心" }).click();
+    await expect(page.getByTestId("learning-center")).toBeVisible();
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
   });
@@ -239,8 +249,8 @@ test.describe("Usability Gate", () => {
     await expect(
       page.getByRole("button", { name: "送出算式給老師" }),
     ).toHaveText("送出算式給老師");
-    await expect(page.getByRole("button", { name: "換題目" })).toHaveText(
-      "換題目",
+    await expect(page.getByRole("button", { name: "← 學習中心" })).toHaveText(
+      "← 學習中心",
     );
   });
 
