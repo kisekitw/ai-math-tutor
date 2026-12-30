@@ -1,7 +1,5 @@
-import path from "node:path";
 import { expect, test } from "@playwright/test";
-
-const problemImage = path.join(__dirname, "fixtures", "problem.png");
+import { importProblem } from "./helpers";
 
 test("student imports a problem, writes steps, and gets Socratic guidance", async ({
   page,
@@ -9,7 +7,7 @@ test("student imports a problem, writes steps, and gets Socratic guidance", asyn
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
 
-  await page.getByTestId("problem-file-input").setInputFiles(problemImage);
+  await importProblem(page);
 
   await expect(page.getByText("一元一次方程式")).toBeVisible();
   await expect(page.getByText("解題中")).toBeVisible();
@@ -59,7 +57,7 @@ test("giving up shows the worked solution and marks the problem stuck", async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByTestId("problem-file-input").setInputFiles(problemImage);
+  await importProblem(page);
   await expect(page.getByText("解題中")).toBeVisible();
 
   await page.getByRole("button", { name: "給我提示" }).click();

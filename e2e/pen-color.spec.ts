@@ -1,7 +1,5 @@
-import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-
-const problemImage = path.join(__dirname, "fixtures", "problem.png");
+import { importProblem } from "./helpers";
 
 async function countCoralPixels(page: Page) {
   return page.evaluate(() => {
@@ -44,8 +42,7 @@ test("coral pen draws coral strokes that survive resize and tab switch", async (
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await page.getByTestId("problem-file-input").setInputFiles(problemImage);
-  await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+  await importProblem(page);
 
   const coralPen = page.getByRole("button", { name: "珊瑚紅筆" });
   await expect(coralPen).toBeVisible();

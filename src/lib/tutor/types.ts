@@ -2,6 +2,17 @@ export type ProblemOutcome = "correct" | "incorrect" | "conceptStuck";
 
 export type ImageMimeType = "image/png" | "image/jpeg" | "image/webp";
 
+export type ProblemSourceKind = "homework" | "exam";
+
+export type CropRect = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type CropCorner = "nw" | "ne" | "sw" | "se";
+
 export type ProblemAsset = {
   imageDataUrl: string;
   mimeType: ImageMimeType;
@@ -26,15 +37,51 @@ export type TutorTurn = {
   createdAt: string;
 };
 
+export type SavedProblemSession = {
+  id: string;
+  sourceKind: ProblemSourceKind;
+  problem: ProblemAsset;
+  turns: TutorTurn[];
+  outcome: ProblemOutcome | "in_progress";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SessionFilter = "all" | ProblemSourceKind;
+
+export type CropDraft = {
+  imageDataUrl: string;
+  mimeType: ImageMimeType;
+  sourceKind: ProblemSourceKind;
+  cropRect: CropRect;
+};
+
 export type WorkspaceState =
-  | { phase: "empty"; error?: string }
-  | { phase: "importing"; previewUrl: string }
   | {
-      phase: "ready";
-      sessionId: string;
-      problem: ProblemAsset;
-      turns: TutorTurn[];
-      outcome: ProblemOutcome | "in_progress";
+      view: "center";
+      sessions: SavedProblemSession[];
+      filter: SessionFilter;
+      error?: string;
+      storageWarning?: string;
+    }
+  | {
+      view: "cropping";
+      sessions: SavedProblemSession[];
+      filter: SessionFilter;
+      draft: CropDraft;
+    }
+  | {
+      view: "importing";
+      sessions: SavedProblemSession[];
+      filter: SessionFilter;
+      previewUrl: string;
+      sourceKind: ProblemSourceKind;
+    }
+  | {
+      view: "ready";
+      sessions: SavedProblemSession[];
+      filter: SessionFilter;
+      activeSessionId: string;
       pending: boolean;
       error?: string;
     };

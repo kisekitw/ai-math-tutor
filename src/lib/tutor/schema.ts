@@ -4,6 +4,8 @@ import type {
   ImportProblemRequest,
   ProblemAsset,
   ProblemOutcome,
+  ProblemSourceKind,
+  SavedProblemSession,
   SocraticGuidance,
   TutorTurn,
 } from "./types";
@@ -260,7 +262,79 @@ export function isProblemOutcome(value: unknown): value is ProblemOutcome {
   return value === "correct" || value === "incorrect" || value === "conceptStuck";
 }
 
-function parseTutorTurn(raw: unknown): ParseResult<TutorTurn> {
+export function isProblemSourceKind(value: unknown): value is ProblemSourceKind {
+  return value === "homework" || value === "exam";
+}
+
+export function parseSavedProblemSession(
+  raw: unknown,
+): ParseResult<SavedProblemSession> {
+  if (!isRecord(raw)) {
+    return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+  }
+  if (
+    typeof raw.id !== "string" ||
+    raw.id.trim().length === 0 ||
+    !isProblemSourceKind(raw.sourceKind) ||
+    typeof raw.createdAt !== "string" ||
+    typeof raw.updatedAt !== "string"
+  ) {
+    return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+  }
+
+  const problem = parseProblemAsset(raw.problem);
+  if (!problem.ok) {
+    return problem;
+  }
+
+  if (!Array.isArray(raw.turns)) {
+    return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+  }
+  const turns: TutorTurn[] = [];
+  for (const turn of raw.turns) {
+    const parsedTurn = parseTutorTurn(turn);
+    if (!parsedTurn.ok) {
+      return parsedTurn;
+    }
+    turns.push(parsedTurn.value);
+  }
+
+  if (raw.outcome !== "in_progress" && !isProblemOutcome(raw.outcome)) {
+    return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+  }
+
+  return {
+    ok: true,
+    value: {
+      id: raw.id,
+      sourceKind: raw.sourceKind,
+      problem: problem.value,
+      turns,
+      outcome: raw.outcome,
+      createdAt: raw.createdAt,
+      updatedAt: raw.updatedAt,
+    },
+  };
+}
+
+export function parseSavedProblemSessions(
+  raw: unknown,
+): ParseResult<SavedProblemSession[]> {
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+  }
+  const sessions: SavedProblemSession[] = [];
+  for (const item of raw) {
+    const parsed = parseSavedProblemSession(item);
+    if (!parsed.ok) {
+      return parsed;
+    }
+    sessions.push(parsed.value);
+  }
+  return { ok: true, value: sessions };
+}
+
+export function parseTutorTurn(raw: unknown): ParseResult<TutorTurn> {
   if (!isRecord(raw)) {
     return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
   }
