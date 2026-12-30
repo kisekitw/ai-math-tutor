@@ -674,7 +674,7 @@ function ProblemBar({
             width={960}
             height={540}
             unoptimized
-            className="max-h-36 w-full rounded-[10px] border border-[var(--border)] object-contain md:max-h-48"
+            className="mx-auto max-h-36 w-auto max-w-full rounded-[10px] border border-[var(--border)] object-contain md:max-h-72"
           />
           <p className="text-sm leading-6">
             <span className="highlight-swipe">{problem.extractedText}</span>

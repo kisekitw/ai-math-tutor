@@ -5,7 +5,8 @@ This directory is the maintained source for verifying user-facing Slice 1 and Sl
 ## Baseline preconditions
 
 - Launch the app at `http://127.0.0.1:3000` with `TUTOR_TEST_MODE=1`.
-- Use `e2e/fixtures/problem.png` as the problem image.
+- Use `e2e/fixtures/problem.png` as the default problem image.
+- Use `e2e/fixtures/elementary-worksheet.jpg` for the real two-column worksheet crop journey.
 - Start from the empty workspace unless a feature file says otherwise.
 
 ## Driving conventions

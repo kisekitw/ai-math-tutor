@@ -25,6 +25,7 @@ Preconditions:
 - `TUTOR_TEST_MODE=1`.
 
 - **See cropper.** Set `e2e/fixtures/problem.png` on `problem-file-input`. Heading `框選這一題` is visible, with `作業`, `試卷`, `框選這題並開始`, `直接用整張`, and `取消`.
+- **Crop one worksheet problem.** Set `e2e/fixtures/elementary-worksheet.jpg` on `problem-file-input`. Choose `試卷`. Drag `crop-handle-nw`, `crop-handle-ne`, `crop-handle-sw`, and `crop-handle-se` so the box covers problem 8. Choose `框選這題並開始`. The import image is smaller than 60% of the worksheet width and height.
 - **Import one cropped exam.** Choose `試卷`, then `框選這題並開始`. Topic `一元一次方程式` and `第 1 / 1 題` appear.
 - **Reload.** Open `/` again. Heading `學習中心` is visible, with the `試卷` pill and the extracted problem text.
 - **Import a second problem.** From the learning center, upload the fixture again and choose `直接用整張`. The switcher shows `第 2 / 2 題`.

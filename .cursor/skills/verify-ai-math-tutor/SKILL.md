@@ -36,14 +36,14 @@ The home page must return `200`. The empty import POST must return `400` with a 
 Use Playwright against `http://127.0.0.1:3000/`. Prefer roles and accessible names.
 
 ```bash
-npx playwright test e2e/tutor-slice1.spec.ts e2e/tutor-slice2.spec.ts e2e/usability-gate.spec.ts e2e/pen-color.spec.ts
+npx playwright test e2e/tutor-slice1.spec.ts e2e/tutor-slice2.spec.ts e2e/tutor-journey.spec.ts e2e/usability-gate.spec.ts e2e/pen-color.spec.ts
 ```
 
 Manual journey:
 
 1. Open `/`.
-2. Upload `e2e/fixtures/problem.png` through the hidden file input `problem-file-input`, or choose `選擇圖片`.
-3. Confirm the cropper heading `框選這一題`. Choose `試卷`, then `框選這題並開始` or `直接用整張`.
+2. Upload `e2e/fixtures/problem.png` or `e2e/fixtures/elementary-worksheet.jpg` through the hidden file input `problem-file-input`, or choose `選擇圖片`.
+3. Confirm the cropper heading `框選這一題`. Choose `試卷`, then `框選這題並開始` or `直接用整張`. For the worksheet photo, drag the four corner handles so the box covers one problem, such as problem 8.
 4. Confirm topic `一元一次方程式` and badge `解題中`.
 5. Confirm `展開題目` is visible and the problem image is hidden.
 6. Draw on `手寫計算紙`. Optionally choose `珊瑚紅筆` and confirm the stroke is coral.
@@ -57,11 +57,11 @@ Manual journey:
 
 ## Evidence
 
-Save screenshots of the cropper on desktop and mobile, the learning center with two saved problems, and the mobile problem switcher. Save the Slice 1 and Slice 2 Playwright videos. Proof is the visible tutor reply, outcome badge, cropper, and learning center list, not a network log alone.
+Save screenshots of the cropper on desktop and mobile, the learning center with two saved problems, and the mobile problem switcher. For the real worksheet, save the cropper framing one problem, the `試卷` card, and the expanded cropped problem. Save the Slice 1 and Slice 2 Playwright videos. Proof is the visible tutor reply, outcome badge, cropper, and learning center list, not a network log alone.
 
 ## Cleanup
 
-Stop the verification server. Keep screenshots and videos. Do not delete `e2e/fixtures/problem.png`.
+Stop the verification server. Keep screenshots and videos. Do not delete `e2e/fixtures/problem.png` or `e2e/fixtures/elementary-worksheet.jpg`.
 
 ## Helpers
 

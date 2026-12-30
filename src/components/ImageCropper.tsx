@@ -140,7 +140,7 @@ export function ImageCropper({
           })}
         </div>
 
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3">
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6">
           <div
             ref={stageRef}
             className="relative max-h-full max-w-full touch-none"
@@ -152,7 +152,7 @@ export function ImageCropper({
             <img
               src={imageDataUrl}
               alt="待框選的題目圖片"
-              className="block max-h-[52dvh] max-w-full select-none"
+              className="block max-h-[48dvh] w-auto max-w-full select-none md:max-h-[56dvh]"
               draggable={false}
             />
             <div

@@ -113,7 +113,7 @@ export function LearningCenter({
                   <img
                     src={session.problem.imageDataUrl}
                     alt=""
-                    className="h-16 w-16 shrink-0 rounded-[6px] border border-[var(--border)] object-cover"
+                    className="h-24 w-24 shrink-0 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] object-contain"
                   />
                   <span className="flex min-w-0 flex-1 flex-col gap-2">
                     <span className="flex flex-wrap items-center gap-2">
