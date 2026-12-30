@@ -78,9 +78,11 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
         return { x: 0, y: 0 };
       }
       const rect = canvas.getBoundingClientRect();
+      const width = Math.max(rect.width, 1);
+      const height = Math.max(rect.height, 1);
       return {
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
+        x: (event.clientX - rect.left) / width,
+        y: (event.clientY - rect.top) / height,
       };
     }
 
@@ -171,7 +173,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
             <ClearIcon />
           </ToolButton>
         </div>
-        <div className="paper-dots relative min-h-[280px] min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
+        <div className="paper-dots relative min-h-[160px] min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
           <canvas
             ref={canvasRef}
             className="block h-full w-full touch-none"
@@ -245,6 +247,10 @@ function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
   if (stroke.points.length === 0) {
     return;
   }
+  const canvas = context.canvas;
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.width / dpr;
+  const height = canvas.height / dpr;
   context.lineCap = "round";
   context.lineJoin = "round";
   context.globalCompositeOperation = "source-over";
@@ -257,9 +263,9 @@ function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
   }
 
   context.beginPath();
-  context.moveTo(stroke.points[0].x, stroke.points[0].y);
+  context.moveTo(stroke.points[0].x * width, stroke.points[0].y * height);
   for (let index = 1; index < stroke.points.length; index += 1) {
-    context.lineTo(stroke.points[index].x, stroke.points[index].y);
+    context.lineTo(stroke.points[index].x * width, stroke.points[index].y * height);
   }
   context.stroke();
   context.globalCompositeOperation = "source-over";

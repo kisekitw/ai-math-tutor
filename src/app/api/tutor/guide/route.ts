@@ -1,4 +1,7 @@
-import { resolveTutorProvider } from "@/lib/tutor/provider";
+import {
+  resolveTutorProvider,
+  toStudentFacingError,
+} from "@/lib/tutor/provider";
 import { parseGuideRequest } from "@/lib/tutor/schema";
 
 export async function POST(request: Request) {
@@ -23,8 +26,11 @@ export async function POST(request: Request) {
     const guidance = await resolved.provider.guide(parsed.value);
     return Response.json({ guidance });
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "家教引導失敗，請再試一次。";
-    return Response.json({ error: message }, { status: 502 });
+    return Response.json(
+      {
+        error: toStudentFacingError(error, "家教引導失敗，請再試一次。"),
+      },
+      { status: 502 },
+    );
   }
 }

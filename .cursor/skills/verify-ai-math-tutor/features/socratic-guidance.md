@@ -24,10 +24,12 @@ Preconditions:
 
 - **Draw.** Drag on `手寫計算紙`. A stroke appears.
 - **Submit work.** Choose `送出算式給老師`. The tutor reply includes an affirmation and a question.
-- **Follow up.** Fill `想問老師的話` and choose `送出`. In test mode the badge can change from `解題中` to `答對`.
+- **Follow up.** A hint chip keeps `解題中`. A real solving step such as `兩邊先減 3，得到 2x = 8。` can change the badge to `答對`.
 - **No answer leak.** The page does not show `x = 4` or `答案是`.
 
 ## Gotchas
 
 - On mobile, `送出算式給老師` lives on the `計算紙` tab. After submit, the UI switches to `家教對話`.
+- The compact problem bar stays visible on the `家教對話` tab.
+- Expanding the problem on a 390×844 screen must leave `送出算式給老師` fully visible and clickable.
 - Icon-only canvas tools use `aria-label` and `title`: `畫筆`, `橡皮擦`, `復原`, `清除`.

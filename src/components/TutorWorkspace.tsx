@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  useEffect,
   useId,
   useReducer,
   useRef,
@@ -28,7 +29,7 @@ import {
   parseProblemAsset,
   parseSocraticGuidance,
 } from "@/lib/tutor/schema";
-import type { ProblemOutcome, TutorTurn } from "@/lib/tutor/types";
+import type { ProblemAsset, ProblemOutcome, TutorTurn } from "@/lib/tutor/types";
 
 const QUICK_CHIPS = ["給我提示", "舉個例子", "這題不想了"] as const;
 
@@ -44,12 +45,29 @@ export function TutorWorkspace() {
   const fileInputId = useId();
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const sessionIdRef = useRef<string | null>(null);
+  const guideAbortRef = useRef<AbortController | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   function resetLocalUi() {
     setProblemOpen(false);
     setDraft("");
     setMobileTab("paper");
   }
+
+  function beginNewSession() {
+    guideAbortRef.current?.abort();
+    guideAbortRef.current = null;
+    sessionIdRef.current = null;
+    resetLocalUi();
+  }
+
+  const turnCount = state.phase === "ready" ? state.turns.length : 0;
+  const pending = state.phase === "ready" ? state.pending : false;
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ block: "end" });
+  }, [turnCount, pending]);
 
   async function importFile(file: File) {
     const mimeType = normalizeMimeType(file.type);
@@ -88,8 +106,14 @@ export function TutorWorkspace() {
         dispatch({ type: "import_failed", error: problem.error });
         return;
       }
+      const sessionId = crypto.randomUUID();
+      sessionIdRef.current = sessionId;
       resetLocalUi();
-      dispatch({ type: "import_succeeded", problem: problem.value });
+      dispatch({
+        type: "import_succeeded",
+        problem: problem.value,
+        sessionId,
+      });
     } catch {
       dispatch({ type: "import_failed", error: "題目匯入失敗，請再試一次。" });
     }
@@ -123,10 +147,16 @@ export function TutorWorkspace() {
     setDraft("");
     setMobileTab("chat");
 
+    const sessionId = state.sessionId;
+    guideAbortRef.current?.abort();
+    const abort = new AbortController();
+    guideAbortRef.current = abort;
+
     try {
       const response = await fetch("/api/tutor/guide", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: abort.signal,
         body: JSON.stringify({
           problem: state.problem,
           turns: state.turns,
@@ -134,7 +164,13 @@ export function TutorWorkspace() {
           canvasSnapshotDataUrl,
         }),
       });
+      if (sessionIdRef.current !== sessionId) {
+        return;
+      }
       const payload: unknown = await response.json();
+      if (sessionIdRef.current !== sessionId) {
+        return;
+      }
       if (!response.ok) {
         dispatch({
           type: "request_failed",
@@ -163,6 +199,9 @@ export function TutorWorkspace() {
       };
       dispatch({ type: "tutor_turn_added", turn: tutorTurn });
     } catch {
+      if (abort.signal.aborted || sessionIdRef.current !== sessionId) {
+        return;
+      }
       dispatch({ type: "request_failed", error: "家教引導失敗，請再試一次。" });
     }
   }
@@ -203,7 +242,7 @@ export function TutorWorkspace() {
               <button
                 type="button"
                 onClick={() => {
-                  resetLocalUi();
+                  beginNewSession();
                   dispatch({ type: "reset" });
                 }}
                 className="order-2 inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm md:order-3"
@@ -272,6 +311,13 @@ export function TutorWorkspace() {
         </main>
       ) : (
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {ready ? (
+            <ProblemBar
+              problem={ready.problem}
+              open={problemOpen}
+              onToggle={() => setProblemOpen((open) => !open)}
+            />
+          ) : null}
           <div className="flex gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 md:hidden">
             <TabButton
               selected={mobileTab === "paper"}
@@ -293,37 +339,13 @@ export function TutorWorkspace() {
                 mobileTab === "paper" ? "flex flex-1" : "hidden md:flex"
               }`}
             >
-              <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
-                <button
-                  type="button"
-                  className="inline-flex min-h-11 items-center rounded-[6px] px-2 text-sm text-[var(--navy)]"
-                  onClick={() => setProblemOpen((open) => !open)}
-                >
-                  {problemOpen ? "收合題目" : "展開題目"}
-                </button>
-                {problemOpen ? (
-                  <div className="mt-2 flex min-w-0 flex-col gap-3 pb-2">
-                    {ready ? (
-                      <Image
-                        src={ready.problem.imageDataUrl}
-                        alt="匯入的數學題"
-                        width={960}
-                        height={540}
-                        unoptimized
-                        className="max-h-48 w-full rounded-[10px] border border-[var(--border)] object-contain"
-                      />
-                    ) : null}
-                    <p className="text-sm leading-6">{ready?.problem.extractedText}</p>
-                  </div>
-                ) : null}
-              </div>
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4">
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4">
                 <HandwritingCanvas ref={canvasRef} />
                 <button
                   type="button"
                   disabled={ready?.pending}
                   onClick={() => void sendGuide("", true)}
-                  className="inline-flex min-h-11 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white disabled:opacity-60"
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[6px] bg-[var(--navy)] px-4 text-white disabled:opacity-60"
                 >
                   送出算式給老師
                 </button>
@@ -364,6 +386,7 @@ export function TutorWorkspace() {
                     {ready.error}
                   </p>
                 ) : null}
+                <div ref={chatEndRef} />
               </div>
               <div className="border-t border-[var(--border)] px-4 py-3">
                 <div className="mb-3 flex flex-wrap gap-2">
@@ -409,6 +432,51 @@ export function TutorWorkspace() {
           </div>
         </main>
       )}
+    </div>
+  );
+}
+
+function ProblemBar({
+  problem,
+  open,
+  onToggle,
+}: {
+  problem: ProblemAsset;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          type="button"
+          className="inline-flex min-h-11 shrink-0 items-center rounded-[6px] px-2 text-sm text-[var(--navy)]"
+          onClick={onToggle}
+        >
+          {open ? "收合題目" : "展開題目"}
+        </button>
+        {open ? null : (
+          <p
+            className="min-w-0 flex-1 truncate text-sm text-[var(--ink)]"
+            data-testid="problem-preview"
+          >
+            {problem.extractedText}
+          </p>
+        )}
+      </div>
+      {open ? (
+        <div className="mt-2 flex min-w-0 flex-col gap-3 pb-2">
+          <Image
+            src={problem.imageDataUrl}
+            alt="匯入的數學題"
+            width={960}
+            height={540}
+            unoptimized
+            className="max-h-36 w-full rounded-[10px] border border-[var(--border)] object-contain md:max-h-48"
+          />
+          <p className="text-sm leading-6">{problem.extractedText}</p>
+        </div>
+      ) : null}
     </div>
   );
 }

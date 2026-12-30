@@ -14,6 +14,7 @@ test("student imports a problem, writes steps, and gets Socratic guidance", asyn
   await expect(page.getByText("一元一次方程式")).toBeVisible();
   await expect(page.getByText("解題中")).toBeVisible();
   await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+  await expect(page.getByTestId("problem-preview")).toBeVisible();
 
   const canvas = page.getByLabel("手寫計算紙");
   await expect(canvas).toBeVisible();
@@ -34,8 +35,13 @@ test("student imports a problem, writes steps, and gets Socratic guidance", asyn
   await expect(tutorReply).toContainText("？");
   await expect(page.getByText("x = 4")).toHaveCount(0);
   await expect(page.getByText("答案是")).toHaveCount(0);
+  await expect(page.getByText("解題中")).toBeVisible();
 
-  await page.getByLabel("想問老師的話").fill("我覺得下一步應該先處理常數項。");
+  await page.getByRole("button", { name: "給我提示" }).click();
+  await expect(page.getByText("解題中")).toBeVisible();
+  await expect(page.getByText("答對")).toHaveCount(0);
+
+  await page.getByLabel("想問老師的話").fill("兩邊先減 3，得到 2x = 8。");
   await page.getByRole("button", { name: "送出", exact: true }).click();
 
   await expect(page.getByText("答對")).toBeVisible();

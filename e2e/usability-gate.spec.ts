@@ -46,6 +46,55 @@ async function assertTapTargets(page: Page) {
 async function importProblem(page: Page) {
   await page.getByTestId("problem-file-input").setInputFiles(problemImage);
   await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+  await expect(page.getByTestId("problem-preview")).toBeVisible();
+}
+
+async function countDarkPixels(page: Page) {
+  return page.evaluate(() => {
+    const canvas = document.querySelector('canvas[aria-label="手寫計算紙"]');
+    if (!(canvas instanceof HTMLCanvasElement)) {
+      return 0;
+    }
+    const context = canvas.getContext("2d");
+    if (!context) {
+      return 0;
+    }
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let dark = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index] < 60 && pixels[index + 1] < 60 && pixels[index + 2] < 60) {
+        dark += 1;
+      }
+    }
+    return dark;
+  });
+}
+
+async function assertSubmitFullyClickable(page: Page) {
+  const submit = page.getByRole("button", { name: "送出算式給老師" });
+  await expect(submit).toBeVisible();
+  const box = await submit.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) {
+    throw new Error("submit button missing");
+  }
+  const viewport = page.viewportSize();
+  expect(viewport).not.toBeNull();
+  if (!viewport) {
+    throw new Error("viewport missing");
+  }
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  const hit = await page.evaluate(
+    ({ x, y }) => {
+      const node = document.elementFromPoint(x, y);
+      return node instanceof HTMLElement
+        ? node.closest("button")?.textContent?.trim() ?? node.tagName
+        : null;
+    },
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+  );
+  expect(hit).toBe("送出算式給老師");
 }
 
 test.describe("Usability Gate", () => {
@@ -81,6 +130,11 @@ test.describe("Usability Gate", () => {
     await importProblem(page);
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
+    await page.getByRole("button", { name: "展開題目" }).click();
+    await assertNoHorizontalOverflow(page);
+    await assertTapTargets(page);
+    await assertSubmitFullyClickable(page);
+    await page.getByRole("button", { name: "收合題目" }).click();
     await page.getByRole("button", { name: "家教對話" }).click();
     await assertNoHorizontalOverflow(page);
     await assertTapTargets(page);
@@ -106,6 +160,10 @@ test.describe("Usability Gate", () => {
     expect(canvasBox.y).toBeLessThan(900);
     expect(chatBox.y).toBeLessThan(900);
     expect(canvasBox.height).toBeGreaterThan(280);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "展開題目" }).click();
+    await assertSubmitFullyClickable(page);
   });
 
   test("G3 problem detail starts collapsed and opens in one click", async ({
@@ -116,12 +174,21 @@ test.describe("Usability Gate", () => {
     await importProblem(page);
 
     await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+    await expect(page.getByTestId("problem-preview")).toHaveText(
+      "解方程式：2x + 3 = 11。請寫出計算過程。",
+    );
     await expect(page.getByAltText("匯入的數學題")).toHaveCount(0);
     await page.getByRole("button", { name: "展開題目" }).click();
     await expect(page.getByAltText("匯入的數學題")).toBeVisible();
     await expect(
       page.getByText("解方程式：2x + 3 = 11。請寫出計算過程。"),
     ).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "收合題目" }).click();
+    await page.getByRole("button", { name: "家教對話" }).click();
+    await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+    await expect(page.getByTestId("problem-preview")).toBeVisible();
   });
 
   test("G4 icon-only tools are labeled and domain actions keep visible text", async ({
@@ -150,5 +217,57 @@ test.describe("Usability Gate", () => {
     await expect(page.getByRole("button", { name: "換題目" })).toHaveText(
       "換題目",
     );
+  });
+
+  test("G5 core loop keeps bottom ink and latest tutor reply in view", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await importProblem(page);
+
+    const canvas = page.getByLabel("手寫計算紙");
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) {
+      throw new Error("canvas missing");
+    }
+    await page.mouse.move(box.x + 28, box.y + box.height - 16);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 170, box.y + box.height - 16, { steps: 10 });
+    await page.mouse.up();
+    const inkBefore = await countDarkPixels(page);
+    expect(inkBefore).toBeGreaterThan(20);
+
+    await page.getByRole("button", { name: "展開題目" }).click();
+    await page.getByRole("button", { name: "收合題目" }).click();
+    const inkAfter = await countDarkPixels(page);
+    expect(inkAfter).toBeGreaterThan(20);
+
+    await page.getByRole("button", { name: "家教對話" }).click();
+    await page.getByRole("button", { name: "計算紙" }).click();
+    const inkAfterTab = await countDarkPixels(page);
+    expect(inkAfterTab).toBeGreaterThan(20);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("button", { name: "送出算式給老師" }).click();
+    const tutorReplies = page.locator("article").filter({ hasText: "？" });
+    await expect(tutorReplies).toHaveCount(1);
+    await page.getByRole("button", { name: "給我提示" }).click();
+    await expect(tutorReplies).toHaveCount(2);
+    await page.getByRole("button", { name: "舉個例子" }).click();
+    await expect(tutorReplies).toHaveCount(3);
+    await page.getByLabel("想問老師的話").fill("我還在想常數項要怎麼處理。");
+    await page.getByRole("button", { name: "送出", exact: true }).click();
+    await expect(tutorReplies).toHaveCount(4);
+    const latest = tutorReplies.last();
+    await expect(latest).toBeVisible();
+    const replyBox = await latest.boundingBox();
+    expect(replyBox).not.toBeNull();
+    if (!replyBox) {
+      throw new Error("latest tutor reply missing");
+    }
+    expect(replyBox.y + replyBox.height).toBeLessThanOrEqual(900);
+    await expect(page.getByText("解題中")).toBeVisible();
   });
 });

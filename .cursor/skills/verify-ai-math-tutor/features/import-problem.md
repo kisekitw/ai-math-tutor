@@ -23,6 +23,7 @@ Preconditions:
 
 - **See empty state.** Open `/`. Heading `拍下或上傳數學題` is visible, with `拍照` and `選擇圖片`.
 - **Upload fixture.** Set `e2e/fixtures/problem.png` on `problem-file-input`. Topic `一元一次方程式` and badge `解題中` appear.
+- **See collapsed preview.** While collapsed, `problem-preview` shows the extracted problem text beside `展開題目`.
 - **Open problem.** Choose `展開題目`. The imported image and extracted problem text appear.
 
 ## Gotchas

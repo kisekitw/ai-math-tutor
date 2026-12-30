@@ -10,7 +10,7 @@ export const initialWorkspaceState: WorkspaceState = { phase: "empty" };
 export type WorkspaceAction =
   | { type: "import_started"; previewUrl: string }
   | { type: "import_failed"; error: string }
-  | { type: "import_succeeded"; problem: ProblemAsset }
+  | { type: "import_succeeded"; problem: ProblemAsset; sessionId: string }
   | { type: "reset" }
   | { type: "request_started" }
   | { type: "request_failed"; error: string }
@@ -30,6 +30,7 @@ export function workspaceReducer(
     case "import_succeeded":
       return {
         phase: "ready",
+        sessionId: action.sessionId,
         problem: action.problem,
         turns: [],
         outcome: "in_progress",

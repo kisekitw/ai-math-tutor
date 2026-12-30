@@ -31,6 +31,7 @@ export type WorkspaceState =
   | { phase: "importing"; previewUrl: string }
   | {
       phase: "ready";
+      sessionId: string;
       problem: ProblemAsset;
       turns: TutorTurn[];
       outcome: ProblemOutcome | "in_progress";

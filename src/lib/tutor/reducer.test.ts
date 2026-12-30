@@ -48,9 +48,11 @@ describe("workspaceReducer", () => {
     const ready = workspaceReducer(initialWorkspaceState, {
       type: "import_succeeded",
       problem,
+      sessionId: "session-1",
     });
     expect(ready).toEqual({
       phase: "ready",
+      sessionId: "session-1",
       problem,
       turns: [],
       outcome: "in_progress",
@@ -62,6 +64,7 @@ describe("workspaceReducer", () => {
     const ready = workspaceReducer(initialWorkspaceState, {
       type: "import_succeeded",
       problem,
+      sessionId: "session-1",
     });
     const pending = workspaceReducer(ready, {
       type: "student_turn_added",
@@ -103,6 +106,7 @@ describe("workspaceReducer", () => {
     const ready = workspaceReducer(initialWorkspaceState, {
       type: "import_succeeded",
       problem,
+      sessionId: "session-1",
     });
     expect(workspaceReducer(ready, { type: "reset" })).toEqual({
       phase: "empty",

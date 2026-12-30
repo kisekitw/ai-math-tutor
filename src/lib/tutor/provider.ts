@@ -69,13 +69,31 @@ export class MockTutorProvider implements TutorProvider {
       };
     }
 
-    if (studentTurns.length >= 1) {
+    if (latest.includes("給我提示") || latest.includes("舉個例子")) {
       return {
-        observation: "你有繼續說明自己的想法，而且願意檢查每一步是否合理。",
-        hintQuestion: "你要不要用代入的方式，確認自己目前的推理有沒有符合原本的等式？",
-        nextMicroStep: "把你目前得到的關係代回原式，看看兩邊是否一致。",
+        observation: "你先停下來要提示，這表示你正在檢查自己卡在哪一步。",
+        hintQuestion: "等式兩邊要保持相等，你覺得可以先對兩邊做哪一件相同的事？",
+        nextMicroStep: "先想常數項，但先不要寫出未知數的最後數值。",
+        isSolved: false,
+      };
+    }
+
+    if (hasSolvingStep(latest)) {
+      return {
+        observation: "你寫出了自己的下一步推理，而且有對照原本的等式。",
+        hintQuestion: "你要不要把目前得到的關係代回原式，確認兩邊仍然相等？",
+        nextMicroStep: "用代入檢查後，再決定要不要繼續化簡。",
         isSolved: true,
         suggestedOutcome: "correct",
+      };
+    }
+
+    if (studentTurns.length >= 1) {
+      return {
+        observation: "你有繼續說明想法，但還沒寫出可以檢查的下一步算式。",
+        hintQuestion: "如果先處理常數項，等式兩邊要一起做什麼？",
+        nextMicroStep: "把你準備對兩邊做的運算寫成一行算式。",
+        isSolved: false,
       };
     }
 
@@ -249,6 +267,17 @@ function stripJsonFence(text: string): string {
     return trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   }
   return trimmed;
+}
+
+function hasSolvingStep(text: string): boolean {
+  return /2x\s*=\s*8/.test(text) || /兩邊.{0,8}減\s*3/.test(text);
+}
+
+export function toStudentFacingError(error: unknown, fallback: string): string {
+  if (error instanceof Error && /[\u4e00-\u9fff]/.test(error.message)) {
+    return error.message;
+  }
+  return fallback;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
