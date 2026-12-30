@@ -1,8 +1,8 @@
+import { parseImportProblemRequest } from "@/features/problem-import/server";
 import {
   resolveTutorProvider,
   toStudentFacingError,
-} from "@/lib/tutor/provider";
-import { parseImportProblemRequest } from "@/lib/tutor/schema";
+} from "@/features/solving-workspace/server";
 
 export async function POST(request: Request) {
   let raw: unknown;

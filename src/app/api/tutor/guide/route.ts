@@ -1,8 +1,8 @@
 import {
+  parseGuideRequest,
   resolveTutorProvider,
   toStudentFacingError,
-} from "@/lib/tutor/provider";
-import { parseGuideRequest } from "@/lib/tutor/schema";
+} from "@/features/solving-workspace/server";
 
 export async function POST(request: Request) {
   let raw: unknown;
