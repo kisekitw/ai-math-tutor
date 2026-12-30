@@ -36,7 +36,7 @@ The home page must return `200`. The empty import POST must return `400` with a 
 Use Playwright against `http://127.0.0.1:3000/`. Prefer roles and accessible names.
 
 ```bash
-npx playwright test e2e/tutor-slice1.spec.ts e2e/usability-gate.spec.ts
+npx playwright test e2e/tutor-slice1.spec.ts e2e/usability-gate.spec.ts e2e/pen-color.spec.ts
 ```
 
 Manual journey:
@@ -45,9 +45,9 @@ Manual journey:
 2. Upload `e2e/fixtures/problem.png` through the hidden file input `problem-file-input`, or choose `選擇圖片`.
 3. Confirm topic `一元一次方程式` and badge `解題中`.
 4. Confirm `展開題目` is visible and the problem image is hidden.
-5. Draw on `手寫計算紙`.
+5. Draw on `手寫計算紙`. Optionally choose `珊瑚紅筆` and confirm the stroke is coral.
 6. Choose `送出算式給老師`.
-7. Confirm the tutor reply affirms the student and asks a question, and does not include `x = 4`.
+7. Confirm the tutor reply affirms the student and asks a highlighted guiding question, and does not include `x = 4`.
 
 ## Evidence
 

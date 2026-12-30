@@ -221,7 +221,15 @@ test.describe("Usability Gate", () => {
 
     await importProblem(page);
 
-    for (const name of ["畫筆", "橡皮擦", "復原", "清除"]) {
+    for (const name of [
+      "畫筆",
+      "橡皮擦",
+      "復原",
+      "清除",
+      "黑色筆",
+      "藍綠筆",
+      "珊瑚紅筆",
+    ]) {
       const button = page.getByRole("button", { name });
       await expect(button).toBeVisible();
       await expect(button).toHaveAttribute("aria-label", name);

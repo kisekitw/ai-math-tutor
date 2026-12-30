@@ -24,3 +24,21 @@ npm run build
 npm test
 npm run test:e2e
 ```
+
+## Screenshots
+
+Empty desktop workspace:
+
+![Empty desktop workspace](docs/screenshots/desktop-empty.png)
+
+Active desktop workspace with three ink colors and a highlighted guiding question:
+
+![Active desktop workspace](docs/screenshots/desktop-active.png)
+
+Mobile canvas with the problem expanded:
+
+![Mobile expanded problem and canvas](docs/screenshots/mobile-expanded.png)
+
+Mobile tutor chat with the collapsed problem bar:
+
+![Mobile tutor chat](docs/screenshots/mobile-chat.png)
