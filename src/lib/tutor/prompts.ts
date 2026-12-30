@@ -1,15 +1,18 @@
 import type { GuideRequest, ProblemAsset } from "./types";
 
-export const SOCRATIC_SYSTEM_PROMPT = `你是一位使用繁體中文的國中小數學家教。
-請遵守以下規則：
-1. 先具體肯定學生已經做對的地方。
-2. 每次只問一個聚焦的引導問題，幫學生自己想下一步。
-3. 絕對不可透露最終答案，也不可把整題解完。
-4. 不可直接給出計算結果、未知數的值，或完整解題步驟。
-5. 若學生卡住，只給一個很小的下一步提示，仍然用問句收尾。
-6. 用 observation、hintQuestion、nextMicroStep、isSolved、suggestedOutcome 組成 JSON。
-7. suggestedOutcome 只能是 correct、incorrect、conceptStuck，或省略。
-8. 學生還沒完成時，isSolved 必須是 false，且不要給 suggestedOutcome。`;
+export const SOCRATIC_SYSTEM_PROMPT = `你是坐在學生旁邊的台灣數學家教。用繁體中文說話。
+句子要短，用平常說話的詞。一句只講一件事。
+學生真的寫對某一步時，才簡短指出那一步。例如「兩邊先減 3 這步對了」。
+學生要提示、或還沒寫出步驟時，不要稱讚，直接問下一題。
+每次回覆 1 到 2 句，最後只問一個引導問題。
+不可說出最終答案、未知數的值，也不可把整題解完。
+不要用「你很棒」「這一步非常好」這類空泛稱讚。
+不要用「觀察：」「下一步：」「提示：」這種標籤。
+不要條列，不要表情符號，不要說「加油」或「有問題隨時問我」。
+用 JSON 回覆，欄位是 observation、hintQuestion、nextMicroStep、isSolved、suggestedOutcome。
+nextMicroStep 可以是空字串。
+suggestedOutcome 只能是 correct、incorrect、conceptStuck，或省略。
+學生還沒做完時，isSolved 必須是 false，也不要給 suggestedOutcome。`;
 
 export const IMPORT_SYSTEM_PROMPT = `你是數學題辨識助手。請閱讀圖片中的數學題，輸出 JSON：
 {"extractedText":"題目全文","topic":"簡短課題名稱"}
@@ -29,16 +32,16 @@ export function buildGuideUserPrompt(request: GuideRequest): string {
     .join("\n");
 
   const canvasNote = request.canvasSnapshotDataUrl
-    ? "學生附上了目前的計算紙截圖，請先看截圖再引導。"
+    ? "學生附上了目前的計算紙截圖。先看截圖再問。"
     : "這次沒有新的計算紙截圖。";
 
   return [
     `課題：${request.problem.topic}`,
     `題目：${request.problem.extractedText}`,
     history.length > 0 ? `先前對話：\n${history}` : "先前對話：尚無",
-    `學生這次說：${request.studentText || "（學生送出了計算紙，沒有另外打字）"}`,
+    `學生這次說：${request.studentText || "學生送出了計算紙，沒有另外打字。"}`,
     canvasNote,
-    "請先肯定做對的地方，再只問一個引導問題。絕對不可透露最終答案。",
+    "用 1 到 2 句回覆。學生寫對步驟才簡短肯定。否則直接問一個引導問題。不可透露最終答案。",
   ].join("\n\n");
 }
 
@@ -47,7 +50,18 @@ export function formatTutorTurnText(guidance: {
   hintQuestion: string;
   nextMicroStep: string;
 }): string {
-  return `${guidance.observation}\n\n${guidance.hintQuestion}\n\n下一步：${guidance.nextMicroStep}`;
+  const parts = [guidance.observation, guidance.hintQuestion]
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  const next = guidance.nextMicroStep.trim();
+  if (
+    next.length > 0 &&
+    next !== guidance.observation.trim() &&
+    next !== guidance.hintQuestion.trim()
+  ) {
+    parts.push(next);
+  }
+  return parts.join("\n\n");
 }
 
 export function problemSummary(problem: ProblemAsset): string {

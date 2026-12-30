@@ -5,6 +5,7 @@ import {
   MAX_IMAGE_BYTES,
   parseGuideRequest,
   parseImportProblemRequest,
+  parseSocraticGuidance,
 } from "./schema";
 
 function pngDataUrl(byteLength: number): string {
@@ -61,5 +62,25 @@ describe("parseGuideRequest", () => {
       studentText: "   ",
     });
     expect(result.ok).toBe(false);
+  });
+});
+
+test("Socratic guidance accepts an empty nextMicroStep", () => {
+  expect(
+    parseSocraticGuidance({
+      observation: "看到你的算式了。",
+      hintQuestion: "你打算先動哪一個？",
+      nextMicroStep: "",
+      isSolved: false,
+    }),
+  ).toEqual({
+    ok: true,
+    value: {
+      observation: "看到你的算式了。",
+      hintQuestion: "你打算先動哪一個？",
+      nextMicroStep: "",
+      isSolved: false,
+      suggestedOutcome: undefined,
+    },
   });
 });

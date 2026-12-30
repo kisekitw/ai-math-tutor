@@ -61,28 +61,37 @@ export class MockTutorProvider implements TutorProvider {
 
     if (latest.includes("這題不想了")) {
       return {
-        observation: "你願意先停下來，這沒有關係。我們可以之後再回來練同一類題目。",
-        hintQuestion: "如果之後重看這題，你想先確認題目在問什麼嗎？",
-        nextMicroStep: "先把題目要求圈起來，不必急著算出答案。",
+        observation: "好，這題先跳過沒關係。",
+        hintQuestion: "等一下想回來寫的時候，我們先看題目要算什麼好嗎？",
+        nextMicroStep: "",
         isSolved: false,
         suggestedOutcome: "conceptStuck",
       };
     }
 
-    if (latest.includes("給我提示") || latest.includes("舉個例子")) {
+    if (latest.includes("舉個例子")) {
       return {
-        observation: "你先停下來要提示，這表示你正在檢查自己卡在哪一步。",
-        hintQuestion: "等式兩邊要保持相等，你覺得可以先對兩邊做哪一件相同的事？",
-        nextMicroStep: "先想常數項，但先不要寫出未知數的最後數值。",
+        observation: "先看一題像的：□ + 3 = 11，我們會先用 11 減 3。",
+        hintQuestion: "換回這題 2x + 3 = 11，兩邊要先一起怎麼算？",
+        nextMicroStep: "",
+        isSolved: false,
+      };
+    }
+
+    if (latest.includes("給我提示")) {
+      return {
+        observation: "左邊現在是 2x + 3。",
+        hintQuestion: "如果只想留下 2x，你會先把哪個數字消掉？",
+        nextMicroStep: "",
         isSolved: false,
       };
     }
 
     if (hasSolvingStep(latest)) {
       return {
-        observation: "你寫出了自己的下一步推理，而且有對照原本的等式。",
-        hintQuestion: "你要不要把目前得到的關係代回原式，確認兩邊仍然相等？",
-        nextMicroStep: "用代入檢查後，再決定要不要繼續化簡。",
+        observation: "兩邊先減 3 得到 2x = 8，這步對了。",
+        hintQuestion: "接下來要把 2x 變成一個 x，兩邊要一起怎麼算？",
+        nextMicroStep: "",
         isSolved: true,
         suggestedOutcome: "correct",
       };
@@ -90,17 +99,17 @@ export class MockTutorProvider implements TutorProvider {
 
     if (studentTurns.length >= 1) {
       return {
-        observation: "你有繼續說明想法，但還沒寫出可以檢查的下一步算式。",
-        hintQuestion: "如果先處理常數項，等式兩邊要一起做什麼？",
-        nextMicroStep: "把你準備對兩邊做的運算寫成一行算式。",
+        observation: "先把你想對兩邊做的運算寫一行在計算紙上。",
+        hintQuestion: "左邊多出來的 +3 要怎麼拿掉？",
+        nextMicroStep: "",
         isSolved: false,
       };
     }
 
     return {
-      observation: "你已經把計算過程寫在紙上，而且有先處理等式兩邊的關係，這一步是對的。",
-      hintQuestion: "接下來要讓未知數單獨留在一邊，你覺得應該先對等式兩邊做哪一件相同的事？",
-      nextMicroStep: "先想辦法消去常數項，但先不要急著寫出最後的數值。",
+      observation: "看到你的算式了。",
+      hintQuestion: "現在左邊有 2x 和 +3，想讓左邊只留 x，你打算先動哪一個？",
+      nextMicroStep: "",
       isSolved: false,
     };
   }

@@ -30,16 +30,22 @@ test("student imports a problem, writes steps, and gets Socratic guidance", asyn
 
   await page.getByRole("button", { name: "送出算式給老師" }).click();
 
-  const tutorReply = page.locator("article").filter({ hasText: "這一步是對的" });
+  const tutorReply = page.locator("article").filter({ hasText: "看到你的算式了" });
   await expect(tutorReply).toBeVisible();
   await expect(tutorReply).toContainText("？");
+  await expect(tutorReply).not.toContainText("下一步：");
   await expect(page.getByText("x = 4")).toHaveCount(0);
   await expect(page.getByText("答案是")).toHaveCount(0);
   await expect(page.getByText("解題中")).toBeVisible();
 
   await page.getByRole("button", { name: "給我提示" }).click();
+  await expect(page.getByText("左邊現在是 2x + 3。")).toBeVisible();
   await expect(page.getByText("解題中")).toBeVisible();
   await expect(page.getByText("答對")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "舉個例子" }).click();
+  await expect(page.getByText("先看一題像的")).toBeVisible();
+  await expect(page.getByText("下一步：")).toHaveCount(0);
 
   await page.getByLabel("想問老師的話").fill("兩邊先減 3，得到 2x = 8。");
   await page.getByRole("button", { name: "送出", exact: true }).click();

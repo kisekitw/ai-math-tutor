@@ -23,7 +23,7 @@ Preconditions:
 - Desktop viewport is 1440×900 unless the check is mobile.
 
 - **Draw.** Drag on `手寫計算紙`. A stroke appears.
-- **Submit work.** Choose `送出算式給老師`. The tutor reply includes an affirmation and a question.
+- **Submit work.** Choose `送出算式給老師`. The tutor reply is short natural Traditional Chinese and ends with one guiding question. It does not use a `下一步：` label.
 - **Follow up.** A hint chip keeps `解題中`. A real solving step such as `兩邊先減 3，得到 2x = 8。` can change the badge to `答對`.
 - **No answer leak.** The page does not show `x = 4` or `答案是`.
 

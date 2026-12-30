@@ -30,6 +30,18 @@ describe("MockTutorProvider", () => {
     });
     expect(guidance.isSolved).toBe(false);
     expect(guidance.suggestedOutcome).toBeUndefined();
+    expect(guidance.observation).toBe("左邊現在是 2x + 3。");
+    expect(guidance.nextMicroStep).toBe("");
+  });
+
+  test("gives a distinct example reply", async () => {
+    const provider = new MockTutorProvider();
+    const guidance = await provider.guide({
+      ...baseRequest,
+      studentText: "舉個例子",
+    });
+    expect(guidance.observation).toContain("□ + 3 = 11");
+    expect(guidance.nextMicroStep).toBe("");
   });
 
   test("marks conceptStuck when the student wants to stop", async () => {

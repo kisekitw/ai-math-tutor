@@ -215,20 +215,24 @@ export function parseSocraticGuidance(
   if (
     typeof raw.observation !== "string" ||
     typeof raw.hintQuestion !== "string" ||
-    typeof raw.nextMicroStep !== "string" ||
     typeof raw.isSolved !== "boolean"
+  ) {
+    return { ok: false, error: MODEL_RESPONSE_MESSAGE };
+  }
+
+  if (
+    raw.nextMicroStep !== undefined &&
+    raw.nextMicroStep !== null &&
+    typeof raw.nextMicroStep !== "string"
   ) {
     return { ok: false, error: MODEL_RESPONSE_MESSAGE };
   }
 
   const observation = raw.observation.trim();
   const hintQuestion = raw.hintQuestion.trim();
-  const nextMicroStep = raw.nextMicroStep.trim();
-  if (
-    observation.length === 0 ||
-    hintQuestion.length === 0 ||
-    nextMicroStep.length === 0
-  ) {
+  const nextMicroStep =
+    typeof raw.nextMicroStep === "string" ? raw.nextMicroStep.trim() : "";
+  if (observation.length === 0 || hintQuestion.length === 0) {
     return { ok: false, error: MODEL_RESPONSE_MESSAGE };
   }
 
