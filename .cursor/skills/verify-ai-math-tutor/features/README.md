@@ -1,0 +1,25 @@
+# AI 數學家教 verification map
+
+This directory is the maintained source for verifying user-facing Slice 1 behavior.
+
+## Baseline preconditions
+
+- Launch the app at `http://127.0.0.1:3000` with `TUTOR_TEST_MODE=1`.
+- Use `e2e/fixtures/problem.png` as the problem image.
+- Start from the empty workspace unless a feature file says otherwise.
+
+## Driving conventions
+
+- Prefer ARIA roles and accessible names.
+- Drive the UI with Playwright.
+- Keep Traditional Chinese labels unchanged.
+
+## Proof and skip reporting
+
+- Capture the user action and the resulting screen.
+- Do not treat a passing compile as proof of the tutoring loop.
+
+## Features
+
+- [Import a problem](./import-problem.md) covers photo or file import and the collapsed problem bar.
+- [Handwrite and ask the tutor](./socratic-guidance.md) covers the canvas, Socratic reply, and outcome badge.

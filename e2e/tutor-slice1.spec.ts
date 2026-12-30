@@ -1,0 +1,43 @@
+import path from "node:path";
+import { expect, test } from "@playwright/test";
+
+const problemImage = path.join(__dirname, "fixtures", "problem.png");
+
+test("student imports a problem, writes steps, and gets Socratic guidance", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+
+  await page.getByTestId("problem-file-input").setInputFiles(problemImage);
+
+  await expect(page.getByText("一元一次方程式")).toBeVisible();
+  await expect(page.getByText("解題中")).toBeVisible();
+  await expect(page.getByRole("button", { name: "展開題目" })).toBeVisible();
+
+  const canvas = page.getByLabel("手寫計算紙");
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  if (!box) {
+    throw new Error("canvas has no bounding box");
+  }
+  await page.mouse.move(box.x + 40, box.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 180, box.y + 90, { steps: 12 });
+  await page.mouse.move(box.x + 260, box.y + 50, { steps: 12 });
+  await page.mouse.up();
+
+  await page.getByRole("button", { name: "送出算式給老師" }).click();
+
+  const tutorReply = page.locator("article").filter({ hasText: "這一步是對的" });
+  await expect(tutorReply).toBeVisible();
+  await expect(tutorReply).toContainText("？");
+  await expect(page.getByText("x = 4")).toHaveCount(0);
+  await expect(page.getByText("答案是")).toHaveCount(0);
+
+  await page.getByLabel("想問老師的話").fill("我覺得下一步應該先處理常數項。");
+  await page.getByRole("button", { name: "送出", exact: true }).click();
+
+  await expect(page.getByText("答對")).toBeVisible();
+  await expect(page.getByText("解題中")).toHaveCount(0);
+});

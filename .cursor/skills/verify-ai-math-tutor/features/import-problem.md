@@ -1,0 +1,31 @@
+# Import a problem
+
+A student photographs or uploads a math problem and enters the tutoring workspace with a topic chip.
+
+## Sub-features
+
+- `import-empty` shows the centered dropzone.
+- `import-file` accepts JPG, PNG, or WebP up to 5MB.
+- `import-collapse` keeps problem detail behind `展開題目`.
+
+## How to get to it (user POV)
+
+- Open `/`.
+- Choose `拍照` or `選擇圖片`.
+- Drop an image on the dropzone card.
+
+## Driving it with Playwright
+
+Preconditions:
+
+- App is healthy at `http://127.0.0.1:3000`.
+- `TUTOR_TEST_MODE=1`.
+
+- **See empty state.** Open `/`. Heading `拍下或上傳數學題` is visible, with `拍照` and `選擇圖片`.
+- **Upload fixture.** Set `e2e/fixtures/problem.png` on `problem-file-input`. Topic `一元一次方程式` and badge `解題中` appear.
+- **Open problem.** Choose `展開題目`. The imported image and extracted problem text appear.
+
+## Gotchas
+
+- The file input is visually hidden. Target `problem-file-input`.
+- Images over 5MB must show `圖片不可超過 5MB。`.
