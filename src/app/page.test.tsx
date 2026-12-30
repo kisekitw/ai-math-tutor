@@ -13,5 +13,6 @@ test("empty workspace asks the student to photograph or upload a math problem", 
   ).toBeDefined();
   expect(screen.getByRole("button", { name: "拍照" })).toBeDefined();
   expect(screen.getByRole("button", { name: "選擇圖片" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "AI 設定" })).toBeDefined();
   expect(screen.getByText("支援 JPG、PNG，最大 5MB")).toBeDefined();
 });

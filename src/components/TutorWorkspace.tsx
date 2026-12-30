@@ -6,6 +6,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
   type DragEvent,
   type FormEvent,
@@ -17,8 +18,22 @@ import {
 } from "@/components/HandwritingCanvas";
 import { ImageCropper } from "@/components/ImageCropper";
 import { LearningCenter } from "@/components/LearningCenter";
+import { SettingsModal } from "@/components/SettingsModal";
 import { cropImageToDataUrl } from "@/lib/tutor/crop";
 import { formatTutorTurnText } from "@/lib/tutor/prompts";
+import {
+  parseAvailableModelsResponse,
+  parseProblemAsset,
+  parseSocraticGuidance,
+} from "@/lib/tutor/schema";
+import {
+  TUTOR_PERSONAS,
+  getPersonaOpeningGreeting,
+  getTutorSettingsServerSnapshot,
+  getTutorSettingsSnapshot,
+  saveTutorSettings,
+  subscribeTutorSettings,
+} from "@/lib/tutor/settings";
 import {
   activeSession,
   adjacentSessionId,
@@ -32,16 +47,17 @@ import {
   IMAGE_TOO_LARGE_MESSAGE,
   MAX_IMAGE_BYTES,
   isImageMimeType,
-  parseProblemAsset,
-  parseSocraticGuidance,
 } from "@/lib/tutor/schema";
 import { loadSessions, saveSessions } from "@/lib/tutor/storage";
 import type {
   ImageMimeType,
+  ModelOption,
   ProblemAsset,
   ProblemOutcome,
   ProblemSourceKind,
   SavedProblemSession,
+  TutorPersona,
+  TutorSettings,
   TutorTurn,
 } from "@/lib/tutor/types";
 
@@ -54,6 +70,13 @@ export function TutorWorkspace() {
   const [problemOpen, setProblemOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [mobileTab, setMobileTab] = useState<MobileTab>("paper");
+  const settings = useSyncExternalStore(
+    subscribeTutorSettings,
+    getTutorSettingsSnapshot,
+    getTutorSettingsServerSnapshot,
+  );
+  const [models, setModels] = useState<ModelOption[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const canvasRef = useRef<HandwritingCanvasHandle | null>(null);
   const cameraInputId = useId();
   const fileInputId = useId();
@@ -100,6 +123,39 @@ export function TutorWorkspace() {
       hydratedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/models")
+      .then(async (response) => {
+        const payload: unknown = await response.json();
+        const parsed = parseAvailableModelsResponse(payload);
+        if (!cancelled && parsed.ok) {
+          setModels(parsed.value.models);
+          const current = getTutorSettingsSnapshot();
+          const nextId =
+            current.modelId &&
+            parsed.value.models.some((model) => model.id === current.modelId)
+              ? current.modelId
+              : parsed.value.defaultModelId || undefined;
+          if (nextId !== current.modelId) {
+            saveTutorSettings({ ...current, modelId: nextId });
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setModels([]);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function updateSettings(next: TutorSettings) {
+    saveTutorSettings(next);
+  }
 
   useEffect(() => {
     sessionIdRef.current = session?.id ?? null;
@@ -156,7 +212,7 @@ export function TutorWorkspace() {
       const response = await fetch("/api/problem/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageDataUrl, mimeType }),
+        body: JSON.stringify({ imageDataUrl, mimeType, settings }),
       });
       const payload: unknown = await response.json();
       if (!response.ok) {
@@ -176,11 +232,17 @@ export function TutorWorkspace() {
         return;
       }
       const now = new Date().toISOString();
+      const greetingTurn: TutorTurn = {
+        id: crypto.randomUUID(),
+        role: "tutor",
+        text: getPersonaOpeningGreeting(settings.persona, problem.value.topic),
+        createdAt: now,
+      };
       const nextSession: SavedProblemSession = {
         id: crypto.randomUUID(),
         sourceKind,
         problem: problem.value,
-        turns: [],
+        turns: [greetingTurn],
         outcome: "in_progress",
         createdAt: now,
         updatedAt: now,
@@ -264,6 +326,7 @@ export function TutorWorkspace() {
           turns: session.turns,
           studentText: studentTurn.text,
           canvasSnapshotDataUrl,
+          settings,
         }),
       });
       if (sessionIdRef.current !== sessionId) {
@@ -363,9 +426,16 @@ export function TutorWorkspace() {
           <h1 className="order-1 mr-auto text-base font-medium text-[var(--accent)]">
             AI 數學家教
           </h1>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="order-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
+          >
+            AI 設定
+          </button>
           {ready && session && position ? (
             <>
-              <div className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 md:order-2 md:ml-auto md:w-auto">
+              <div className="order-3 flex w-full min-w-0 flex-wrap items-center gap-2 md:order-3 md:ml-auto md:w-auto">
                 <button
                   type="button"
                   onClick={goToCenter}
@@ -555,8 +625,54 @@ export function TutorWorkspace() {
                 mobileTab === "chat" ? "flex flex-1" : "hidden md:flex"
               }`}
             >
-              <div className="border-b border-[var(--border)] px-4 py-3">
-                <h2 className="text-base font-medium">AI 家教</h2>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3">
+                <h2 className="mr-auto text-base font-medium">AI 家教</h2>
+                <label className="sr-only" htmlFor="inline-persona">
+                  AI 聊天風格
+                </label>
+                <select
+                  id="inline-persona"
+                  aria-label="AI 聊天風格"
+                  value={settings.persona}
+                  onChange={(event) =>
+                    updateSettings({
+                      ...settings,
+                      persona: event.target.value as TutorPersona,
+                    })
+                  }
+                  className="min-h-11 max-w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+                >
+                  {TUTOR_PERSONAS.map((persona) => (
+                    <option key={persona.id} value={persona.id}>
+                      {persona.label}
+                    </option>
+                  ))}
+                </select>
+                {models.length > 1 ? (
+                  <>
+                    <label className="sr-only" htmlFor="inline-model">
+                      AI 模型
+                    </label>
+                    <select
+                      id="inline-model"
+                      aria-label="AI 模型"
+                      value={settings.modelId ?? models[0]?.id ?? ""}
+                      onChange={(event) =>
+                        updateSettings({
+                          ...settings,
+                          modelId: event.target.value,
+                        })
+                      }
+                      className="min-h-11 max-w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+                    >
+                      {models.map((model) => (
+                        <option key={model.id} value={model.id}>
+                          {model.label}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : null}
               </div>
               <div
                 ref={chatScrollerRef}
@@ -634,6 +750,14 @@ export function TutorWorkspace() {
           </div>
         </main>
       ) : null}
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        models={models}
+        onChange={updateSettings}
+        onClose={() => setSettingsOpen(false)}
+      />
     </div>
   );
 }
