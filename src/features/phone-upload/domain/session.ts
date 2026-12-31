@@ -52,6 +52,23 @@ export function parsePhotoId(raw: unknown): PhotoId | null {
   return isPhotoId(photoId) ? photoId : null;
 }
 
+export function parseKnownPhotoIds(raw: unknown): PhotoId[] {
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    return [];
+  }
+  const ids: PhotoId[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(",")) {
+    const photoId = parsePhotoId(part);
+    if (!photoId || seen.has(photoId)) {
+      continue;
+    }
+    seen.add(photoId);
+    ids.push(photoId);
+  }
+  return ids;
+}
+
 export function parseSessionToken(raw: unknown): SessionToken | null {
   if (typeof raw !== "string") {
     return null;

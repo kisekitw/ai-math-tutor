@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { PHONE_SENT_MESSAGE, SESSION_EXPIRED_MESSAGE } from "../domain/session";
 import { PHONE_UPLOAD_MAX_BYTES } from "../domain/upload";
 import { preparePhonePhoto } from "./prepare-phone-photo";
+import { sendPhonePhotoBatch } from "./send-phone-photos";
 
 export function PhoneUploadScreen({ token }: { token: string }) {
   const [ready, setReady] = useState(false);
@@ -56,11 +57,10 @@ export function PhoneUploadScreen({ token }: { token: string }) {
       setError("請選擇要傳到電腦的照片。");
       return;
     }
-    for (const selected of files) {
+    const result = await sendPhonePhotoBatch(files, async (selected) => {
       const prepared = await preparePhonePhoto(selected);
       if (!prepared.ok) {
-        setError(prepared.error);
-        return;
+        return prepared;
       }
       sequenceRef.current += 1;
       const body = new FormData();
@@ -79,11 +79,16 @@ export function PhoneUploadScreen({ token }: { token: string }) {
           typeof payload.error === "string"
             ? payload.error
             : "照片傳送失敗，請再試一次。";
-        setError(message);
-        return;
+        return { ok: false, error: message };
       }
+      return { ok: true };
+    });
+    if (result.errors.length > 0) {
+      setError(result.errors.join(" "));
     }
-    setSent(true);
+    if (result.uploaded > 0) {
+      setSent(true);
+    }
     if (cameraRef.current) {
       cameraRef.current.value = "";
     }

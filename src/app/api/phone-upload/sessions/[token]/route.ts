@@ -13,12 +13,14 @@ export async function GET(
     return Response.json({ error: resolved.error }, { status: 503 });
   }
   const { token } = await context.params;
-  const includeBytes = new URL(request.url).searchParams.get("bytes") === "1";
+  const params = new URL(request.url).searchParams;
+  const includeBytes = params.get("bytes") === "1";
   const result = await fetchPhoneUploadPhotos(
     resolved.store,
     token,
     createRelayClock().nowMs(),
     includeBytes,
+    params.get("known"),
   );
   if (!result.ok) {
     return Response.json({ error: result.error }, { status: result.status });

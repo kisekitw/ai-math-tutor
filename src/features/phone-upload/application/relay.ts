@@ -8,6 +8,7 @@ import {
   canFetchPhotos,
   comparePhotoIds,
   isPhotoExpired,
+  parseKnownPhotoIds,
   parsePhotoId,
   parsePhotoSequence,
   parseSessionToken,
@@ -201,6 +202,7 @@ export async function fetchPhoneUploadPhotos(
   rawToken: unknown,
   nowMs: number,
   includeBytes = false,
+  knownPhotoIdsRaw: unknown = "",
 ): Promise<
   | { ok: true; photos: Array<DeliveredPhoto | DeliveredPhotoBytes> }
   | { ok: false; error: string; status: number }
@@ -234,8 +236,16 @@ export async function fetchPhoneUploadPhotos(
     };
   }
 
-  const loaded: DeliveredPhotoBytes[] = [];
+  const knownPhotoIds = new Set(parseKnownPhotoIds(knownPhotoIdsRaw));
+  const loaded: Array<DeliveredPhoto | DeliveredPhotoBytes> = [];
   for (const meta of photos) {
+    if (knownPhotoIds.has(meta.id)) {
+      loaded.push({
+        id: meta.id,
+        mimeType: meta.mimeType,
+      });
+      continue;
+    }
     const photo = await store.getPhoto(token, meta.id);
     if (!photo) {
       continue;

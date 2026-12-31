@@ -133,4 +133,28 @@ describe("blob photo relay store", () => {
       [...blobs.keys()].some((pathname) => pathname.includes(photoId)),
     ).toBe(false);
   });
+
+  test("sweeps sessions older than one hour and leftover photos for those sessions", async () => {
+    const store = createBlobPhotoRelayStore();
+    await store.createSession({
+      token: token as never,
+      shortCode: shortCode as never,
+      createdAtMs: 1_000,
+      expiresAtMs: 2_000,
+      closed: false,
+    });
+    await store.addPhoto(token as never, {
+      id: photoId,
+      mimeType: "image/jpeg",
+      bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xe0]),
+      uploadedAtMs: 1_100,
+    });
+
+    await store.cleanupExpired(1_000 + 60 * 60 * 1000);
+    expect(await store.getSession(token as never)).toBeNull();
+    expect(await store.getSessionByShortCode(shortCode as never)).toBeNull();
+    expect(
+      [...blobs.keys()].some((pathname) => pathname.includes(photoId)),
+    ).toBe(false);
+  });
 });

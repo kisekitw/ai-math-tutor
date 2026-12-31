@@ -8,6 +8,7 @@ import {
   isPhotoExpired,
   isSessionExpired,
   isSessionSweepDue,
+  parseKnownPhotoIds,
   parsePhotoId,
   parsePhotoSequence,
   parseSessionToken,
@@ -60,6 +61,18 @@ describe("parsePhotoId", () => {
     expect(parsePhotoId("../etc/passwd")).toBeNull();
     expect(parsePhotoId("abcd")).toBeNull();
     expect(parsePhotoId("a1b2c3d4e5f60718")).toBeNull();
+  });
+});
+
+describe("parseKnownPhotoIds", () => {
+  test("keeps valid photo ids and drops traversal or duplicates", () => {
+    expect(
+      parseKnownPhotoIds(
+        "0000000005000-0002-a1b2c3d4e5f60718,../sessions/secret,0000000005000-0002-a1b2c3d4e5f60718",
+      ),
+    ).toEqual(["0000000005000-0002-a1b2c3d4e5f60718"]);
+    expect(parseKnownPhotoIds("")).toEqual([]);
+    expect(parseKnownPhotoIds(null)).toEqual([]);
   });
 });
 

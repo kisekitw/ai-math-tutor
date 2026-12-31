@@ -80,8 +80,19 @@ async function createSession(): Promise<CreatedSessionResponse | null> {
   return payload;
 }
 
-async function listSessionPhotos(token: string, includeBytes = false) {
-  const suffix = includeBytes ? "?bytes=1" : "";
+async function listSessionPhotos(
+  token: string,
+  includeBytes = false,
+  knownIds: string[] = [],
+) {
+  const params = new URLSearchParams();
+  if (includeBytes) {
+    params.set("bytes", "1");
+  }
+  if (knownIds.length > 0) {
+    params.set("known", knownIds.join(","));
+  }
+  const suffix = params.size > 0 ? `?${params.toString()}` : "";
   const response = await fetch(`/api/phone-upload/sessions/${token}${suffix}`);
   const payload: unknown = await response.json();
   if (!response.ok || typeof payload !== "object" || payload === null) {
@@ -181,9 +192,21 @@ export function PhoneUploadDialog({
     window.setTimeout(() => {
       setRefreshDisabled(false);
     }, 2000);
-    const loaded = (await listSessionPhotos(session.token, true)).filter(
-      isReceivedPhoto,
-    );
+    const previous = new Map(photos.map((photo) => [photo.id, photo]));
+    const loaded = (await listSessionPhotos(
+      session.token,
+      true,
+      photos.map((photo) => photo.id),
+    )).flatMap((photo) => {
+      if (isReceivedPhoto(photo)) {
+        return [photo];
+      }
+      if (isPhotoMeta(photo)) {
+        const kept = previous.get(photo.id);
+        return kept ? [kept] : [];
+      }
+      return [];
+    });
     setPhotos(loaded);
     setEmptyMessage(loaded.length === 0 ? NO_PHOTOS_YET_MESSAGE : null);
   }

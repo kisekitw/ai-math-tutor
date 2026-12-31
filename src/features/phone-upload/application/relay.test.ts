@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { PHOTO_TTL_MS, SESSION_TTL_MS, parseSessionToken } from "../domain/session";
+import {
+  PHOTO_TTL_MS,
+  SESSION_TTL_MS,
+  parseSessionToken,
+  parseShortCode,
+} from "../domain/session";
 import {
   PHONE_UPLOAD_MIME_MESSAGE,
   PHONE_UPLOAD_TOO_LARGE_MESSAGE,
@@ -113,6 +118,17 @@ describe("phone upload relay", () => {
       error: "找不到這個短碼，請再確認一次。",
       status: 404,
     });
+    const other = await createPhoneUploadSession(store, time);
+    const lookedUp = await lookupPhoneUploadShortCode(
+      store,
+      created.shortCode,
+      time.nowMs(),
+    );
+    expect(lookedUp).toMatchObject({ ok: true, token: created.token });
+    expect(lookedUp).not.toMatchObject({ token: other.token });
+    expect(
+      await fetchPhoneUploadPhotos(store, "XXXXXX", time.nowMs(), true),
+    ).toMatchObject({ ok: false, status: 404 });
 
     expect(
       await submitPhoneUploadPhoto(store, time, created.token, {
@@ -202,12 +218,21 @@ describe("phone upload relay", () => {
       bytes: PNG_BYTES,
     });
     time.advance(PHOTO_TTL_MS);
+    expect(
+      await fetchPhoneUploadPhotos(store, next.token, time.nowMs(), true),
+    ).toMatchObject({ ok: false, status: 410 });
     await store.cleanupExpired(time.nowMs());
     const nextToken = parseSessionToken(next.token);
     if (!nextToken) {
       throw new Error("expected a session token");
     }
     expect(await store.listPhotos(nextToken)).toHaveLength(0);
+    expect(await store.getSession(nextToken)).toBeNull();
+    const nextShortCode = parseShortCode(next.shortCode);
+    if (!nextShortCode) {
+      throw new Error("expected a short code");
+    }
+    expect(await store.getSessionByShortCode(nextShortCode)).toBeNull();
   });
 
   test("counts blob-equivalent ops for one session, 10 photos, 2 refreshes, and close", async () => {
@@ -242,12 +267,24 @@ describe("phone upload relay", () => {
       ),
     ).toBe(true);
 
+    const knownIds = firstRefresh.photos.map((photo) => photo.id).join(",");
+    const getsAfterFirstRefresh = readMemoryPhotoRelayOpCounts().get;
     const secondRefresh = await fetchPhoneUploadPhotos(
       store,
       created.token,
       time.nowMs(),
+      true,
+      knownIds,
     );
     expect(secondRefresh.ok).toBe(true);
+    if (!secondRefresh.ok) {
+      throw new Error("expected photos");
+    }
+    expect(secondRefresh.photos).toHaveLength(10);
+    expect(
+      secondRefresh.photos.every((photo) => !("imageDataUrl" in photo)),
+    ).toBe(true);
+    expect(readMemoryPhotoRelayOpCounts().get).toBe(getsAfterFirstRefresh + 1);
 
     await closePhoneUploadSession(store, created.token);
     const ops = readMemoryPhotoRelayOpCounts();
@@ -258,7 +295,7 @@ describe("phone upload relay", () => {
     expect(ops.del).toBeGreaterThanOrEqual(10);
     console.log(
       JSON.stringify({
-        journey: "1 session, 10 photos, 2 refreshes, close",
+        journey: "1 session, 10 photos, 2 refreshes with bytes, close",
         ops,
         advanced,
         simple,
