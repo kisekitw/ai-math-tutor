@@ -41,6 +41,8 @@ npx playwright test e2e/tutor-slice1.spec.ts e2e/tutor-slice2.spec.ts e2e/tutor-
 npm run test:bdd
 ```
 
+When the change followed the BDD commit order, also run `npm run verify:spec-lock -- <SPEC_SHA>` and `npm run verify:red-steps -- <SPEC_SHA> <STEPS_SHA>`. Spec-lock fails if any `.feature` file changed after the spec commit. Red-steps fails unless `STEPS_SHA` is a descendant of `SPEC_SHA`, the diff only changes `e2e/steps/**` and `e2e/support/**`, and at least one scenario from the spec commit fails as an assertion. Missing steps, compile errors, webServer failures, and timeout-only runs are not red.
+
 Manual journey:
 
 1. Open `/`.

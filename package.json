@@ -13,7 +13,8 @@
     "test:e2e": "playwright test",
     "test:bdd": "bddgen -c playwright.bdd.config.ts && playwright test -c playwright.bdd.config.ts",
     "test:mutation": "stryker run",
-    "verify:spec-lock": "node scripts/verify-spec-lock.mjs"
+    "verify:spec-lock": "node scripts/verify-spec-lock.mjs",
+    "verify:red-steps": "node scripts/verify-red-steps.mjs"
   },
   "dependencies": {
     "next": "16.5.3",
