@@ -47,7 +47,7 @@
 
 - [Overview and why AI Math Tutor](#overview-and-why-ai-math-tutor)
 - [Feature highlights](#feature-highlights)
-- [Try it online and deployment](#try-it-online-and-deployment)
+- [Deployment](#deployment)
 - [Configuration and environment variables](#configuration-and-environment-variables)
 - [Architecture and API reference](#architecture-and-api-reference)
 - [Testing, quality gates, and verification](#testing-quality-gates-and-verification)
@@ -84,11 +84,7 @@ Slice 1 is on `main`. Photo import, the three-color canvas, Socratic Gemini guid
 
 **Desktop and mobile workspace.** At 1440×900 the canvas and chat sit side by side. At 390×844 the student switches between 計算紙 and 家教對話. The compact problem bar stays visible on the chat tab.
 
-## Try it online and deployment
-
-### Live demo
-
-The current deployment is [https://ai-math-tutor-kisekitws-projects.vercel.app](https://ai-math-tutor-kisekitws-projects.vercel.app).
+## Deployment
 
 ### Deploy to Vercel
 
