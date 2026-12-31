@@ -114,8 +114,7 @@ export function TutorWorkspace() {
   const [workPhotoDataUrl, setWorkPhotoDataUrl] = useState<string | null>(null);
   const [workPhotoError, setWorkPhotoError] = useState<string | null>(null);
   const [paperHint, setPaperHint] = useState<string | null>(null);
-  const [zoomOpen, setZoomOpen] = useState(false);
-  const [zoomSrc, setZoomSrc] = useState("");
+  const [fullscreen, setFullscreen] = useState(false);
   const [displayedSeconds, setDisplayedSeconds] = useState(0);
   const elapsedRef = useRef(0);
 
@@ -135,8 +134,7 @@ export function TutorWorkspace() {
     setWorkPhotoDataUrl(null);
     setWorkPhotoError(null);
     setPaperHint(null);
-    setZoomOpen(false);
-    setZoomSrc("");
+    setFullscreen(false);
     elapsedRef.current = 0;
     setDisplayedSeconds(0);
     resetScratchpad();
@@ -551,10 +549,14 @@ export function TutorWorkspace() {
     );
   }
 
-  function openZoom() {
+  function openFullscreen() {
     persistCurrentPage();
-    setZoomSrc(canvasRef.current?.exportPngDataUrl() ?? "");
-    setZoomOpen(true);
+    setFullscreen(true);
+  }
+
+  function closeFullscreen() {
+    persistCurrentPage();
+    setFullscreen(false);
   }
 
   function submitWork() {
@@ -800,9 +802,14 @@ export function TutorWorkspace() {
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
             <section
-              className={`min-h-0 min-w-0 flex-col border-[var(--border)] md:flex md:w-[55%] md:border-r ${
-                mobileTab === "paper" ? "flex flex-1" : "hidden md:flex"
-              }`}
+              data-testid="scratchpad-pane"
+              className={
+                fullscreen
+                  ? "fixed inset-0 z-40 flex min-h-0 min-w-0 flex-col bg-[var(--ground)]"
+                  : `min-h-0 min-w-0 flex-col border-[var(--border)] md:flex md:w-[55%] md:border-r ${
+                      mobileTab === "paper" ? "flex flex-1" : "hidden md:flex"
+                    }`
+              }
             >
               <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -831,13 +838,23 @@ export function TutorWorkspace() {
                   >
                     +
                   </button>
-                  <button
-                    type="button"
-                    onClick={openZoom}
-                    className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
-                  >
-                    放大檢視
-                  </button>
+                  {fullscreen ? (
+                    <button
+                      type="button"
+                      onClick={closeFullscreen}
+                      className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
+                    >
+                      返回
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={openFullscreen}
+                      className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
+                    >
+                      全螢幕
+                    </button>
+                  )}
                   {!canAddScratchpadPage(scratchpad) ? (
                     <p className="text-sm text-[var(--ink-soft)]">
                       {SCRATCHPAD_PAGE_LIMIT_MESSAGE}
@@ -845,6 +862,7 @@ export function TutorWorkspace() {
                   ) : null}
                 </div>
                 <HandwritingCanvas key={session.id} ref={canvasRef} />
+                {fullscreen ? null : (
                 <div className="flex min-w-0 flex-col gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <label className="sr-only" htmlFor="typed-answer">
@@ -906,6 +924,8 @@ export function TutorWorkspace() {
                     </p>
                   ) : null}
                 </div>
+                )}
+                {fullscreen ? null : (
                 <button
                   type="button"
                   disabled={ready.pending}
@@ -914,6 +934,7 @@ export function TutorWorkspace() {
                 >
                   送出算式給老師
                 </button>
+                )}
               </div>
             </section>
 
@@ -1056,48 +1077,6 @@ export function TutorWorkspace() {
         onClose={() => setSettingsOpen(false)}
       />
 
-      {zoomOpen ? (
-        <div
-          className="fixed inset-0 z-30 flex items-end justify-center bg-[rgb(38_35_32_/_0.35)] p-2 md:items-center md:p-3"
-          role="presentation"
-          onClick={() => setZoomOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="scratchpad-zoom-title"
-            data-testid="scratchpad-zoom-dialog"
-            className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col gap-3 overflow-auto rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg md:p-4"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="flex items-center gap-2">
-              <h2
-                id="scratchpad-zoom-title"
-                className="mr-auto text-lg font-medium"
-              >
-                放大檢視
-              </h2>
-              <button
-                type="button"
-                onClick={() => setZoomOpen(false)}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] px-3 text-sm"
-              >
-                關閉
-              </button>
-            </div>
-            {zoomSrc ? (
-              <Image
-                src={zoomSrc}
-                alt="目前計算紙放大預覽"
-                width={1200}
-                height={900}
-                unoptimized
-                className="mx-auto max-h-[70dvh] w-auto max-w-full rounded-[10px] border border-[var(--border)] object-contain"
-              />
-            ) : null}
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

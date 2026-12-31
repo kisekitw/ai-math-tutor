@@ -4,12 +4,35 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import {
+  classifyPointer,
+  idleGesture,
+  routePointer,
+  wheelIntent,
+  type GestureState,
+} from "../domain/gestures";
+import {
+  SHEET_HEIGHT,
+  SHEET_SIZE,
+  SHEET_WIDTH,
+  coverViewport,
+  fitViewport,
+  panBy,
+  pinchViewport,
+  screenToSheet,
+  wheelZoomScale,
+  zoomAt,
+  type Point,
+  type Size,
+  type Viewport,
+} from "../domain/viewport";
 
-export type CanvasPoint = { x: number; y: number };
+export type CanvasPoint = Point;
 
 export type CanvasStroke =
   | { tool: "pen"; color: PenColor; points: CanvasPoint[] }
@@ -26,14 +49,19 @@ export type PenColor = "#262320" | "#1b6b63" | "#e05a3a";
 
 type Tool = "pen" | "eraser";
 
-type Point = CanvasPoint;
-
 type Stroke = CanvasStroke;
+
+type ActivePointer = {
+  kind: ReturnType<typeof classifyPointer>;
+  x: number;
+  y: number;
+};
 
 const DEFAULT_PEN_COLOR: PenColor = "#262320";
 const PAPER_COLOR = "#fffdf9";
 const DOT_COLOR = "#ddd3c2";
 const DOT_SPACING = 20;
+const GROUND_COLOR = "#f3eee4";
 
 const PEN_SWATCHES: { color: PenColor; label: string }[] = [
   { color: "#262320", label: "黑色筆" },
@@ -46,18 +74,22 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const strokesRef = useRef<Stroke[]>([]);
     const currentStrokeRef = useRef<Stroke | null>(null);
+    const viewportRef = useRef<Viewport>({ scale: 1, offsetX: 0, offsetY: 0 });
+    const viewSizeRef = useRef<Size>({ width: 1, height: 1 });
+    const layoutModeRef = useRef<"cover" | "fit" | "free">("cover");
+    const gestureRef = useRef<GestureState>(idleGesture);
+    const pointersRef = useRef<Map<number, ActivePointer>>(new Map());
+    const stylusPresentRef = useRef(false);
+    const handToolRef = useRef(false);
+    const captureSupportedRef = useRef(true);
     const [tool, setTool] = useState<Tool>("pen");
     const [penColor, setPenColor] = useState<PenColor>(DEFAULT_PEN_COLOR);
+    const [handTool, setHandTool] = useState(false);
+    const [zoomPercent, setZoomPercent] = useState(100);
     const [, setStrokeCount] = useState(0);
 
     useImperativeHandle(ref, () => ({
-      exportPngDataUrl: () => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-          return "";
-        }
-        return canvas.toDataURL("image/png");
-      },
+      exportPngDataUrl: () => exportSheetPng(strokesRef.current),
       hasInk: () =>
         strokesRef.current.some(
           (stroke) => stroke.tool === "pen" && stroke.points.length > 0,
@@ -74,9 +106,10 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
           points: stroke.points.map((point) => ({ ...point })),
         }));
         currentStrokeRef.current = null;
+        gestureRef.current = idleGesture;
         setStrokeCount(strokesRef.current.length);
         if (canvas) {
-          redraw(canvas, strokesRef.current);
+          paint(canvas);
         }
       },
     }));
@@ -99,31 +132,143 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
         const width = Math.floor(rect.width);
         const height = Math.floor(rect.height);
         const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
+        const nextWidth = Math.floor(width * dpr);
+        const nextHeight = Math.floor(height * dpr);
+        if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+          canvas.width = nextWidth;
+          canvas.height = nextHeight;
+        }
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
-        redraw(canvas, strokesRef.current);
+        viewSizeRef.current = { width, height };
+        if (layoutModeRef.current === "fit") {
+          viewportRef.current = fitViewport(viewSizeRef.current);
+        } else if (layoutModeRef.current === "cover") {
+          viewportRef.current = coverViewport(viewSizeRef.current);
+        } else {
+          viewportRef.current = panBy(
+            viewportRef.current,
+            0,
+            0,
+            viewSizeRef.current,
+          );
+        }
+        paint(canvas);
+      };
+
+      const onWheel = (event: WheelEvent) => {
+        event.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const anchor = {
+          x: event.clientX - rect.left,
+          y: event.clientY - rect.top,
+        };
+        layoutModeRef.current = "free";
+        if (wheelIntent(event.ctrlKey, event.metaKey) === "zoom") {
+          viewportRef.current = zoomAt(
+            viewportRef.current,
+            wheelZoomScale(viewportRef.current.scale, event.deltaY),
+            anchor,
+            viewSizeRef.current,
+          );
+        } else {
+          viewportRef.current = panBy(
+            viewportRef.current,
+            -event.deltaX,
+            -event.deltaY,
+            viewSizeRef.current,
+          );
+        }
+        paint(canvas);
       };
 
       resize();
       const observer = new ResizeObserver(resize);
       observer.observe(canvas.parentElement ?? canvas);
-      return () => observer.disconnect();
+      canvas.addEventListener("wheel", onWheel, { passive: false });
+      return () => {
+        observer.disconnect();
+        canvas.removeEventListener("wheel", onWheel);
+      };
     }, []);
 
-    function pointerPosition(event: ReactPointerEvent<HTMLCanvasElement>): Point {
+    useLayoutEffect(() => {
+      const canvas = canvasRef.current;
+      if (!canvas || canvas.width < 10) {
+        return;
+      }
+      const parent = canvas.parentElement;
+      if (!parent) {
+        return;
+      }
+      const rect = parent.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) {
+        paint(canvas);
+        return;
+      }
+      const width = Math.floor(rect.width);
+      const height = Math.floor(rect.height);
+      const dpr = window.devicePixelRatio || 1;
+      const nextWidth = Math.floor(width * dpr);
+      const nextHeight = Math.floor(height * dpr);
+      if (canvas.width !== nextWidth || canvas.height !== nextHeight) {
+        canvas.width = nextWidth;
+        canvas.height = nextHeight;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        viewSizeRef.current = { width, height };
+        if (layoutModeRef.current === "fit") {
+          viewportRef.current = fitViewport(viewSizeRef.current);
+        } else if (layoutModeRef.current === "cover") {
+          viewportRef.current = coverViewport(viewSizeRef.current);
+        } else {
+          viewportRef.current = panBy(
+            viewportRef.current,
+            0,
+            0,
+            viewSizeRef.current,
+          );
+        }
+      }
+      paint(canvas);
+    });
+
+    function paint(canvas: HTMLCanvasElement) {
+      const viewport = viewportRef.current;
+      setZoomPercent(Math.round(viewport.scale * 100));
+      canvas.dataset.scale = String(viewport.scale);
+      canvas.dataset.offsetX = String(viewport.offsetX);
+      canvas.dataset.offsetY = String(viewport.offsetY);
+      canvas.dataset.sheetWidth = String(SHEET_WIDTH);
+      canvas.dataset.sheetHeight = String(SHEET_HEIGHT);
+      canvas.dataset.strokeCount = String(strokesRef.current.length);
+      redrawViewport(canvas, strokesRef.current, currentStrokeRef.current, viewport);
+    }
+
+    function canvasPoint(event: { clientX: number; clientY: number }): Point {
       const canvas = canvasRef.current;
       if (!canvas) {
         return { x: 0, y: 0 };
       }
       const rect = canvas.getBoundingClientRect();
-      const width = Math.max(rect.width, 1);
-      const height = Math.max(rect.height, 1);
       return {
-        x: (event.clientX - rect.left) / width,
-        y: (event.clientY - rect.top) / height,
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
       };
+    }
+
+    function sheetPoint(event: { clientX: number; clientY: number }): Point {
+      return screenToSheet(viewportRef.current, canvasPoint(event));
+    }
+
+    function touchCount(): number {
+      let count = 0;
+      for (const pointer of pointersRef.current.values()) {
+        if (pointer.kind === "touch" || pointer.kind === "palm") {
+          count += 1;
+        }
+      }
+      return count;
     }
 
     function handlePointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
@@ -132,36 +277,177 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
       if (!canvas) {
         return;
       }
-      canvas.setPointerCapture(event.pointerId);
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        captureSupportedRef.current = false;
+      }
+      const kind = classifyPointer(
+        event.pointerType,
+        event.width,
+        event.height,
+      );
+      if (kind === "pen") {
+        stylusPresentRef.current = true;
+      }
+      const screen = canvasPoint(event);
+      pointersRef.current.set(event.pointerId, {
+        kind,
+        x: screen.x,
+        y: screen.y,
+      });
+      const action = routePointer(kind, {
+        stylusPresent: stylusPresentRef.current,
+        handTool: handToolRef.current,
+        activeTouchCount: touchCount(),
+      });
+      if (action === "ignore") {
+        return;
+      }
+      if (action === "pinch") {
+        currentStrokeRef.current = null;
+        const touches = [...pointersRef.current.entries()].filter(
+          ([, pointer]) => pointer.kind === "touch" || pointer.kind === "palm",
+        );
+        if (touches.length >= 2) {
+          const first = touches[0];
+          const second = touches[1];
+          if (!first || !second) {
+            return;
+          }
+          gestureRef.current = {
+            mode: "pinch",
+            pointerIds: [first[0], second[0]],
+            lastMidX: (first[1].x + second[1].x) / 2,
+            lastMidY: (first[1].y + second[1].y) / 2,
+            lastDistance: distance(first[1], second[1]),
+          };
+        }
+        paint(canvas);
+        return;
+      }
+      if (action === "pan") {
+        currentStrokeRef.current = null;
+        gestureRef.current = {
+          mode: "pan",
+          pointerId: event.pointerId,
+          lastX: screen.x,
+          lastY: screen.y,
+        };
+        return;
+      }
+      const point = sheetPoint(event);
+      if (!isOnSheet(point)) {
+        return;
+      }
+      gestureRef.current = { mode: "draw", pointerId: event.pointerId };
       currentStrokeRef.current =
         tool === "eraser"
-          ? { tool: "eraser", points: [pointerPosition(event)] }
-          : { tool: "pen", color: penColor, points: [pointerPosition(event)] };
+          ? { tool: "eraser", points: [point] }
+          : { tool: "pen", color: penColor, points: [point] };
     }
 
     function handlePointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
-      const stroke = currentStrokeRef.current;
       const canvas = canvasRef.current;
-      if (!stroke || !canvas) {
+      if (!canvas) {
         return;
       }
-      stroke.points.push(pointerPosition(event));
-      redraw(canvas, [...strokesRef.current, stroke]);
+      const screen = canvasPoint(event);
+      const tracked = pointersRef.current.get(event.pointerId);
+      if (tracked) {
+        tracked.x = screen.x;
+        tracked.y = screen.y;
+      }
+      const gesture = gestureRef.current;
+      if (gesture.mode === "pinch") {
+        const first = pointersRef.current.get(gesture.pointerIds[0]);
+        const second = pointersRef.current.get(gesture.pointerIds[1]);
+        if (!first || !second) {
+          return;
+        }
+        const mid = {
+          x: (first.x + second.x) / 2,
+          y: (first.y + second.y) / 2,
+        };
+        const nextDistance = distance(first, second);
+        layoutModeRef.current = "free";
+        viewportRef.current = pinchViewport(
+          viewportRef.current,
+          { x: gesture.lastMidX, y: gesture.lastMidY },
+          mid,
+          gesture.lastDistance,
+          nextDistance,
+          viewSizeRef.current,
+        );
+        gestureRef.current = {
+          ...gesture,
+          lastMidX: mid.x,
+          lastMidY: mid.y,
+          lastDistance: nextDistance,
+        };
+        paint(canvas);
+        return;
+      }
+      if (gesture.mode === "pan" && gesture.pointerId === event.pointerId) {
+        layoutModeRef.current = "free";
+        viewportRef.current = panBy(
+          viewportRef.current,
+          screen.x - gesture.lastX,
+          screen.y - gesture.lastY,
+          viewSizeRef.current,
+        );
+        gestureRef.current = {
+          ...gesture,
+          lastX: screen.x,
+          lastY: screen.y,
+        };
+        paint(canvas);
+        return;
+      }
+      const stroke = currentStrokeRef.current;
+      if (!stroke || gesture.mode !== "draw" || gesture.pointerId !== event.pointerId) {
+        return;
+      }
+      const point = sheetPoint(event);
+      if (!isOnSheet(point)) {
+        return;
+      }
+      stroke.points.push(point);
+      paint(canvas);
     }
 
-    function endStroke(event: ReactPointerEvent<HTMLCanvasElement>) {
-      const stroke = currentStrokeRef.current;
+    function endPointer(event: ReactPointerEvent<HTMLCanvasElement>) {
       const canvas = canvasRef.current;
-      if (!stroke || !canvas) {
-        return;
+      pointersRef.current.delete(event.pointerId);
+      if (captureSupportedRef.current) {
+        try {
+          if (canvas?.hasPointerCapture(event.pointerId)) {
+            canvas.releasePointerCapture(event.pointerId);
+          }
+        } catch {
+          captureSupportedRef.current = false;
+        }
       }
-      if (canvas.hasPointerCapture(event.pointerId)) {
-        canvas.releasePointerCapture(event.pointerId);
+      const gesture = gestureRef.current;
+      if (gesture.mode === "draw" && gesture.pointerId === event.pointerId) {
+        const stroke = currentStrokeRef.current;
+        if (stroke) {
+          strokesRef.current = [...strokesRef.current, stroke];
+          setStrokeCount(strokesRef.current.length);
+        }
+        currentStrokeRef.current = null;
+        gestureRef.current = idleGesture;
+      } else if (
+        (gesture.mode === "pan" && gesture.pointerId === event.pointerId) ||
+        (gesture.mode === "pinch" &&
+          (gesture.pointerIds[0] === event.pointerId ||
+            gesture.pointerIds[1] === event.pointerId))
+      ) {
+        gestureRef.current = idleGesture;
       }
-      strokesRef.current = [...strokesRef.current, stroke];
-      currentStrokeRef.current = null;
-      setStrokeCount(strokesRef.current.length);
-      redraw(canvas, strokesRef.current);
+      if (canvas) {
+        paint(canvas);
+      }
     }
 
     function undo() {
@@ -171,7 +457,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
       }
       strokesRef.current = strokesRef.current.slice(0, -1);
       setStrokeCount(strokesRef.current.length);
-      redraw(canvas, strokesRef.current);
+      paint(canvas);
     }
 
     function clear() {
@@ -182,32 +468,58 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
       strokesRef.current = [];
       currentStrokeRef.current = null;
       setStrokeCount(0);
-      redraw(canvas, []);
+      paint(canvas);
     }
 
     function choosePen(color: PenColor) {
       setPenColor(color);
       setTool("pen");
+      setHandTool(false);
+      handToolRef.current = false;
+    }
+
+    function fitPage() {
+      const canvas = canvasRef.current;
+      if (!canvas) {
+        return;
+      }
+      layoutModeRef.current = "fit";
+      viewportRef.current = fitViewport(viewSizeRef.current, SHEET_SIZE);
+      paint(canvas);
+    }
+
+    function toggleHand() {
+      const next = !handToolRef.current;
+      handToolRef.current = next;
+      setHandTool(next);
     }
 
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         <div
-          className="flex flex-nowrap items-center gap-2"
+          className="flex flex-wrap items-center gap-2"
           role="toolbar"
           aria-label="計算紙工具"
         >
           <ToolButton
             label="畫筆"
-            pressed={tool === "pen"}
-            onClick={() => setTool("pen")}
+            pressed={tool === "pen" && !handTool}
+            onClick={() => {
+              setTool("pen");
+              setHandTool(false);
+              handToolRef.current = false;
+            }}
           >
             <PenIcon />
           </ToolButton>
           <ToolButton
             label="橡皮擦"
-            pressed={tool === "eraser"}
-            onClick={() => setTool("eraser")}
+            pressed={tool === "eraser" && !handTool}
+            onClick={() => {
+              setTool("eraser");
+              setHandTool(false);
+              handToolRef.current = false;
+            }}
           >
             <EraserIcon />
           </ToolButton>
@@ -217,6 +529,35 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
           <ToolButton label="清除" onClick={clear}>
             <ClearIcon />
           </ToolButton>
+          <button
+            type="button"
+            aria-label="✋ 抓手"
+            title="✋ 抓手"
+            aria-pressed={handTool}
+            onClick={toggleHand}
+            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border px-2 text-sm ${
+              handTool
+                ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                : "border-[var(--border)] bg-[var(--surface)]"
+            }`}
+          >
+            ✋ 抓手
+          </button>
+          <button
+            type="button"
+            aria-label="適合畫面"
+            title="適合畫面"
+            onClick={fitPage}
+            className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+          >
+            適合畫面
+          </button>
+          <p
+            className="inline-flex h-11 min-w-11 shrink-0 items-center px-1 text-sm"
+            data-testid="scratchpad-zoom"
+          >
+            {zoomPercent}%
+          </p>
           <div className="ml-1 hidden items-center gap-2 md:flex">
             <PenColorButtons
               penColor={penColor}
@@ -225,15 +566,15 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
             />
           </div>
         </div>
-        <div className="paper-dots notebook-pad relative min-h-[160px] min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
+        <div className="paper-dots notebook-pad relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
           <canvas
             ref={canvasRef}
             className="block h-full w-full touch-none"
             aria-label="手寫計算紙"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerUp={endStroke}
-            onPointerCancel={endStroke}
+            onPointerUp={endPointer}
+            onPointerCancel={endPointer}
           />
           <div className="absolute top-2 right-2 z-10 flex flex-col gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-1 md:hidden">
             <PenColorButtons
@@ -316,7 +657,12 @@ function ToolButton({
   );
 }
 
-function redraw(canvas: HTMLCanvasElement, strokes: Stroke[]) {
+function redrawViewport(
+  canvas: HTMLCanvasElement,
+  strokes: Stroke[],
+  current: Stroke | null,
+  viewport: Viewport,
+) {
   const context = canvas.getContext("2d");
   if (!context) {
     return;
@@ -325,30 +671,54 @@ function redraw(canvas: HTMLCanvasElement, strokes: Stroke[]) {
   const width = canvas.width / dpr;
   const height = canvas.height / dpr;
   context.setTransform(dpr, 0, 0, dpr, 0, 0);
-  context.fillStyle = PAPER_COLOR;
+  context.fillStyle = GROUND_COLOR;
   context.fillRect(0, 0, width, height);
+  context.save();
+  context.beginPath();
+  context.rect(
+    viewport.offsetX,
+    viewport.offsetY,
+    SHEET_WIDTH * viewport.scale,
+    SHEET_HEIGHT * viewport.scale,
+  );
+  context.clip();
+  context.fillStyle = PAPER_COLOR;
+  context.fillRect(
+    viewport.offsetX,
+    viewport.offsetY,
+    SHEET_WIDTH * viewport.scale,
+    SHEET_HEIGHT * viewport.scale,
+  );
   context.fillStyle = DOT_COLOR;
-  for (let x = 10; x < width; x += DOT_SPACING) {
-    for (let y = 10; y < height; y += DOT_SPACING) {
+  const startX = Math.max(0, Math.floor((-viewport.offsetX) / viewport.scale / DOT_SPACING) * DOT_SPACING);
+  const startY = Math.max(0, Math.floor((-viewport.offsetY) / viewport.scale / DOT_SPACING) * DOT_SPACING);
+  for (let x = startX; x < SHEET_WIDTH; x += DOT_SPACING) {
+    for (let y = startY; y < SHEET_HEIGHT; y += DOT_SPACING) {
+      const screenX = x * viewport.scale + viewport.offsetX;
+      const screenY = y * viewport.scale + viewport.offsetY;
+      if (screenX < -4 || screenY < -4 || screenX > width + 4 || screenY > height + 4) {
+        continue;
+      }
       context.beginPath();
-      context.arc(x, y, 1.1, 0, Math.PI * 2);
+      context.arc(screenX, screenY, 1.1, 0, Math.PI * 2);
       context.fill();
     }
   }
-
-  for (const stroke of strokes) {
-    drawStroke(context, stroke);
+  const visible = current ? [...strokes, current] : strokes;
+  for (const stroke of visible) {
+    drawStroke(context, stroke, viewport);
   }
+  context.restore();
 }
 
-function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
+function drawStroke(
+  context: CanvasRenderingContext2D,
+  stroke: Stroke,
+  viewport: Viewport,
+) {
   if (stroke.points.length === 0) {
     return;
   }
-  const canvas = context.canvas;
-  const dpr = window.devicePixelRatio || 1;
-  const width = canvas.width / dpr;
-  const height = canvas.height / dpr;
   context.lineCap = "round";
   context.lineJoin = "round";
   context.globalCompositeOperation = "source-over";
@@ -359,14 +729,64 @@ function drawStroke(context: CanvasRenderingContext2D, stroke: Stroke) {
     context.strokeStyle = stroke.color;
     context.lineWidth = 2.4;
   }
-
   context.beginPath();
-  context.moveTo(stroke.points[0].x * width, stroke.points[0].y * height);
+  const first = stroke.points[0];
+  if (!first) {
+    return;
+  }
+  context.moveTo(
+    first.x * viewport.scale + viewport.offsetX,
+    first.y * viewport.scale + viewport.offsetY,
+  );
   for (let index = 1; index < stroke.points.length; index += 1) {
-    context.lineTo(stroke.points[index].x * width, stroke.points[index].y * height);
+    const point = stroke.points[index];
+    if (!point) {
+      continue;
+    }
+    context.lineTo(
+      point.x * viewport.scale + viewport.offsetX,
+      point.y * viewport.scale + viewport.offsetY,
+    );
   }
   context.stroke();
-  context.globalCompositeOperation = "source-over";
+}
+
+function exportSheetPng(strokes: Stroke[]): string {
+  const canvas = document.createElement("canvas");
+  canvas.width = SHEET_WIDTH;
+  canvas.height = SHEET_HEIGHT;
+  const context = canvas.getContext("2d");
+  if (!context) {
+    return "";
+  }
+  const viewport: Viewport = { scale: 1, offsetX: 0, offsetY: 0 };
+  context.fillStyle = PAPER_COLOR;
+  context.fillRect(0, 0, SHEET_WIDTH, SHEET_HEIGHT);
+  context.fillStyle = DOT_COLOR;
+  for (let x = 10; x < SHEET_WIDTH; x += DOT_SPACING) {
+    for (let y = 10; y < SHEET_HEIGHT; y += DOT_SPACING) {
+      context.beginPath();
+      context.arc(x, y, 1.1, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  for (const stroke of strokes) {
+    drawStroke(context, stroke, viewport);
+  }
+  return canvas.toDataURL("image/png");
+}
+
+function isOnSheet(point: Point): boolean {
+  return (
+    point.x >= 0 &&
+    point.y >= 0 &&
+    point.x <= SHEET_WIDTH &&
+    point.y <= SHEET_HEIGHT
+  );
+}
+
+function distance(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
 }
 
 function PenIcon() {
