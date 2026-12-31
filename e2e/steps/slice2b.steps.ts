@@ -74,6 +74,7 @@ When("手機再上傳第二張合法題目照片", async ({ page }) => {
   await expect(world.phone.getByTestId("phone-photo-input")).toBeVisible();
   await world.phone.getByTestId("phone-photo-input").setInputFiles(problemPhoto);
   await world.phone.getByRole("button", { name: "傳到電腦" }).click();
+  await expect(world.phone.getByText("已傳到電腦 ✓")).toBeVisible();
 });
 
 When("手機選擇非圖片檔並送出", async ({ page }) => {
@@ -172,22 +173,26 @@ Then("電腦依序顯示 2 張收到的照片", async ({ page }) => {
 
 Then("手機畫面顯示找不到這個短碼的繁體中文訊息", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByRole("alert")).toContainText("找不到這個短碼");
+  await expect(world.phone.locator('p[role="alert"]')).toContainText(
+    "找不到這個短碼",
+  );
 });
 
 Then("手機畫面顯示只支援圖片的繁體中文訊息", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByRole("alert")).toContainText("只支援圖片");
+  await expect(world.phone.locator('p[role="alert"]')).toContainText("只支援圖片");
 });
 
 Then("手機畫面顯示圖片不可超過 10MB 的繁體中文訊息", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByRole("alert")).toContainText("圖片不可超過 10MB");
+  await expect(world.phone.locator('p[role="alert"]')).toContainText(
+    "圖片不可超過 10MB",
+  );
 });
 
 Then("手機畫面顯示工作階段已過期的繁體中文訊息", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByRole("alert")).toContainText("已過期");
+  await expect(world.phone.locator('p[role="alert"]')).toContainText("已過期");
 });
 
 Then("畫面顯示新的手機上傳 QR 碼", async ({ page }) => {
@@ -197,9 +202,10 @@ Then("畫面顯示新的手機上傳 QR 碼", async ({ page }) => {
 
 Then("畫面顯示新的 6 碼短碼", async ({ page }) => {
   const world = getWorld(page);
-  const nextCode = (
-    await world.desktop.getByTestId("phone-upload-short-code").innerText()
-  ).trim();
-  expect(nextCode).toMatch(/^[A-Z0-9]{6}$/);
-  expect(nextCode).not.toBe(world.shortCode);
+  await expect(world.desktop.getByTestId("phone-upload-short-code")).not.toHaveText(
+    world.shortCode,
+  );
+  await expect(world.desktop.getByTestId("phone-upload-short-code")).toHaveText(
+    /^[A-Z0-9]{6}$/,
+  );
 });

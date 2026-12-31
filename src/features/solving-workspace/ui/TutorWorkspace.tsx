@@ -20,6 +20,10 @@ import {
 import { FullscreenProblemPeek } from "./FullscreenProblemPeek";
 import { ImageCropper } from "@/features/problem-import";
 import { LearningCenter } from "@/features/learning-center";
+import {
+  PhoneUploadDialog,
+  type ReceivedPhonePhoto,
+} from "@/features/phone-upload";
 import { SettingsModal } from "@/features/tutor-settings";
 import { cropImageToDataUrl } from "@/features/problem-import";
 import { formatTutorTurnText } from "../domain/prompts";
@@ -121,6 +125,7 @@ export function TutorWorkspace() {
   const [workPhotoError, setWorkPhotoError] = useState<string | null>(null);
   const [paperHint, setPaperHint] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [phoneUploadOpen, setPhoneUploadOpen] = useState(false);
   const [problemPeek, dispatchProblemPeek] = useReducer(
     problemPeekReducer,
     closedProblemPeek,
@@ -696,6 +701,20 @@ export function TutorWorkspace() {
         </div>
       </header>
 
+      {phoneUploadOpen ? (
+        <PhoneUploadDialog
+          onClose={() => setPhoneUploadOpen(false)}
+          onPickPhoto={(photo: ReceivedPhonePhoto) => {
+            setPhoneUploadOpen(false);
+            dispatch({
+              type: "crop_started",
+              imageDataUrl: photo.imageDataUrl,
+              mimeType: photo.mimeType,
+            });
+          }}
+        />
+      ) : null}
+
       {state.view === "cropping" ? (
         <ImageCropper
           imageDataUrl={state.draft.imageDataUrl}
@@ -750,6 +769,13 @@ export function TutorWorkspace() {
               >
                 選擇圖片
               </button>
+              <button
+                type="button"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-4"
+                onClick={() => setPhoneUploadOpen(true)}
+              >
+                用手機拍照
+              </button>
             </div>
             <input
               id={cameraInputId}
@@ -792,6 +818,7 @@ export function TutorWorkspace() {
           }
           onPickCamera={() => cameraInputRef.current?.click()}
           onPickFile={() => fileInputRef.current?.click()}
+          onPickPhone={() => setPhoneUploadOpen(true)}
           onFileChange={onFileChange}
           onDrop={onDrop}
         />

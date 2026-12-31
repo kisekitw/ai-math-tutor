@@ -32,6 +32,7 @@ export function LearningCenter({
   onDeleteSession,
   onPickCamera,
   onPickFile,
+  onPickPhone,
   onFileChange,
   onDrop,
 }: {
@@ -48,6 +49,7 @@ export function LearningCenter({
   onDeleteSession: (sessionId: string) => void;
   onPickCamera: () => void;
   onPickFile: () => void;
+  onPickPhone: () => void;
   onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
   onDrop: (event: DragEvent<HTMLDivElement>) => void;
 }) {
@@ -160,6 +162,13 @@ export function LearningCenter({
             onClick={onPickFile}
           >
             選擇圖片
+          </button>
+          <button
+            type="button"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-4"
+            onClick={onPickPhone}
+          >
+            用手機拍照
           </button>
         </div>
 
