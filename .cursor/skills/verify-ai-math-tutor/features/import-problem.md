@@ -12,7 +12,7 @@ A student photographs or uploads a math problem, crops one question, and enters 
 ## How to get to it (user POV)
 
 - Open `/`.
-- Choose `拍照` or `選擇圖片`.
+- Choose `拍照`, `選擇圖片`, or `用手機拍照`.
 - Drop an image on the dropzone card.
 - On the cropper, choose `框選這題並開始` or `直接用整張`.
 

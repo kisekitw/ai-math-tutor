@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { importProblem } from "../helpers";
+import { tryGetWorld } from "../support/phone-upload";
 
 const { Given, When, Then } = createBdd();
 
@@ -22,7 +23,10 @@ When("學生輸入離題聊天 {string}", async ({ page }, message: string) => {
 });
 
 When("學生點擊 {string}", async ({ page }, label: string) => {
-  await page.getByRole("button", { name: label }).click();
+  const world = tryGetWorld(page);
+  const target = world?.desktop ?? page;
+  await expect(target.getByRole("button", { name: label })).toBeVisible();
+  await target.getByRole("button", { name: label }).click();
 });
 
 Then("老師回覆引導問題", async ({ page }) => {

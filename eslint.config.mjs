@@ -7,6 +7,7 @@ const featureNames = [
   "tutor-settings",
   "learning-center",
   "solving-workspace",
+  "phone-upload",
 ];
 
 const featureInternals = featureNames.flatMap((feature) => [
