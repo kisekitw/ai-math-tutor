@@ -1,12 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -154,71 +148,80 @@ try {
     );
   } else {
     worktreeAdded = true;
-    symlinkSync(nodeModules, join(worktreeDir, "node_modules"));
-
-    const bddgenBin = join(worktreeDir, "node_modules", ".bin", "bddgen");
-    const playwrightBin = join(worktreeDir, "node_modules", ".bin", "playwright");
-    const bddgen = spawnSync(bddgenBin, ["-c", "playwright.bdd.config.ts"], {
-      cwd: worktreeDir,
-      encoding: "utf8",
-      env: process.env,
-    });
-    const bddgenOutput = `${bddgen.stdout ?? ""}\n${bddgen.stderr ?? ""}`;
-    if (bddgen.status !== 0) {
-      const classified = classifyBddgenFailure(bddgenOutput);
-      fail(`Red-steps failed: ${classified.reason}\n${bddgenOutput.trim()}`);
-    } else {
-      const playwright = spawnSync(
-        playwrightBin,
-        [
-          "test",
-          "-c",
-          "playwright.bdd.config.ts",
-          "--retries=0",
-          "--reporter=json",
-        ],
-        {
-          cwd: worktreeDir,
-          encoding: "utf8",
-          env: {
-            ...process.env,
-            PLAYWRIGHT_JSON_OUTPUT_FILE: jsonReportPath,
-          },
-        },
+    const copiedModules = spawnSync(
+      "cp",
+      ["-a", nodeModules, join(worktreeDir, "node_modules")],
+      { encoding: "utf8" },
+    );
+    if (copiedModules.status !== 0) {
+      fail(
+        `Red-steps failed: could not copy node_modules into the steps worktree.\n${copiedModules.stderr.trim()}`,
       );
-
-      let reportText = "";
-      if (existsSync(jsonReportPath)) {
-        reportText = readFileSync(jsonReportPath, "utf8");
-      } else if (playwright.stdout?.trim().startsWith("{")) {
-        reportText = playwright.stdout;
-      }
-
-      const classified = classifyPlaywrightReport({
-        playwrightStatus: playwright.status ?? 1,
-        reportText,
-        specFeatureFiles,
-        scenarioTitles,
+    } else {
+      const bddgenBin = join(worktreeDir, "node_modules", ".bin", "bddgen");
+      const playwrightBin = join(worktreeDir, "node_modules", ".bin", "playwright");
+      const bddgen = spawnSync(bddgenBin, ["-c", "playwright.bdd.config.ts"], {
+        cwd: worktreeDir,
+        encoding: "utf8",
+        env: process.env,
       });
-
-      if (!classified.ok) {
-        const extra = [playwright.stderr, playwright.stdout]
-          .filter(Boolean)
-          .join("\n")
-          .trim();
-        fail(
-          [`Red-steps failed: ${classified.reason}`, extra]
-            .filter((line) => line.length > 0)
-            .join("\n"),
-        );
+      const bddgenOutput = `${bddgen.stdout ?? ""}\n${bddgen.stderr ?? ""}`;
+      if (bddgen.status !== 0) {
+        const classified = classifyBddgenFailure(bddgenOutput);
+        fail(`Red-steps failed: ${classified.reason}\n${bddgenOutput.trim()}`);
       } else {
-        console.log(
+        const playwright = spawnSync(
+          playwrightBin,
           [
-            `Red-steps OK: ${stepsCommit} is red for scenarios from ${specCommit}.`,
-            classified.reason,
-            ...classified.failedTitles.map((title) => `- ${title}`),
-          ].join("\n"),
+            "test",
+            "-c",
+            "playwright.bdd.config.ts",
+            "--retries=0",
+            "--reporter=json",
+          ],
+          {
+            cwd: worktreeDir,
+            encoding: "utf8",
+            env: {
+              ...process.env,
+              PLAYWRIGHT_JSON_OUTPUT_FILE: jsonReportPath,
+            },
+          },
         );
+
+        let reportText = "";
+        if (existsSync(jsonReportPath)) {
+          reportText = readFileSync(jsonReportPath, "utf8");
+        } else if (playwright.stdout?.trim().startsWith("{")) {
+          reportText = playwright.stdout;
+        }
+
+        const classified = classifyPlaywrightReport({
+          playwrightStatus: playwright.status ?? 1,
+          reportText,
+          specFeatureFiles,
+          scenarioTitles,
+        });
+
+        if (!classified.ok) {
+          const extra = [playwright.stderr, playwright.stdout]
+            .filter(Boolean)
+            .join("\n")
+            .trim();
+          fail(
+            [`Red-steps failed: ${classified.reason}`, extra]
+              .filter((line) => line.length > 0)
+              .join("\n"),
+          );
+        } else {
+          console.log(
+            [
+              `Red-steps OK: ${stepsCommit} is red for scenarios from ${specCommit}.`,
+              classified.reason,
+              ...classified.failedTitles.map((title) => `- ${title}`),
+            ].join("\n"),
+          );
+        }
       }
     }
   }
