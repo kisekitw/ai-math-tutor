@@ -14,6 +14,7 @@ import {
 import Image from "next/image";
 import {
   HandwritingCanvas,
+  type CanvasStroke,
   type HandwritingCanvasHandle,
 } from "./HandwritingCanvas";
 import { ImageCropper } from "@/features/problem-import";
@@ -21,9 +22,21 @@ import { LearningCenter } from "@/features/learning-center";
 import { SettingsModal } from "@/features/tutor-settings";
 import { cropImageToDataUrl } from "@/features/problem-import";
 import { formatTutorTurnText } from "../domain/prompts";
+import { parseAvailableModelsResponse } from "../domain/schema";
 import {
-  parseAvailableModelsResponse,
-} from "../domain/schema";
+  SCRATCHPAD_PAGE_LIMIT_MESSAGE,
+  addScratchpadPage,
+  canAddScratchpadPage,
+  createScratchpad,
+  selectNonBlankSnapshots,
+  switchScratchpadPage,
+  updateScratchpadPage,
+  type ScratchpadState,
+} from "../domain/scratchpad";
+import {
+  formatElapsedSeconds,
+  incrementElapsedSeconds,
+} from "../domain/timer";
 import {
   parseProblemAsset,
   parseSocraticGuidance,
@@ -47,6 +60,7 @@ import {
   sessionPosition,
 } from "@/features/learning-center";
 import {
+  GUIDE_TEXT_REQUIRED_MESSAGE,
   IMAGE_MIME_MESSAGE,
   IMAGE_TOO_LARGE_MESSAGE,
   MAX_IMAGE_BYTES,
@@ -84,18 +98,68 @@ export function TutorWorkspace() {
   const canvasRef = useRef<HandwritingCanvasHandle | null>(null);
   const cameraInputId = useId();
   const fileInputId = useId();
+  const workPhotoInputId = useId();
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const workPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const sessionIdRef = useRef<string | null>(null);
   const guideAbortRef = useRef<AbortController | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const chatScrollerRef = useRef<HTMLDivElement | null>(null);
   const hydratedRef = useRef(false);
+  const strokesByPageRef = useRef<CanvasStroke[][]>([[]]);
+  const scratchpadRef = useRef<ScratchpadState>(createScratchpad());
+  const [scratchpad, setScratchpad] = useState<ScratchpadState>(createScratchpad);
+  const [typedAnswer, setTypedAnswer] = useState("");
+  const [workPhotoDataUrl, setWorkPhotoDataUrl] = useState<string | null>(null);
+  const [workPhotoError, setWorkPhotoError] = useState<string | null>(null);
+  const [paperHint, setPaperHint] = useState<string | null>(null);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [zoomSrc, setZoomSrc] = useState("");
+  const [displayedSeconds, setDisplayedSeconds] = useState(0);
+  const elapsedRef = useRef(0);
+
+  function resetScratchpad() {
+    const next = createScratchpad();
+    scratchpadRef.current = next;
+    strokesByPageRef.current = [[]];
+    setScratchpad(next);
+    canvasRef.current?.restoreStrokes([]);
+  }
 
   function resetLocalUi() {
     setProblemOpen(false);
     setDraft("");
     setMobileTab("paper");
+    setTypedAnswer("");
+    setWorkPhotoDataUrl(null);
+    setWorkPhotoError(null);
+    setPaperHint(null);
+    setZoomOpen(false);
+    setZoomSrc("");
+    elapsedRef.current = 0;
+    setDisplayedSeconds(0);
+    resetScratchpad();
+  }
+
+  function commitScratchpad(next: ScratchpadState) {
+    scratchpadRef.current = next;
+    setScratchpad(next);
+  }
+
+  function persistCurrentPage() {
+    const current = scratchpadRef.current;
+    const strokes = canvasRef.current?.exportStrokes() ?? [];
+    const hasInk = canvasRef.current?.hasInk() ?? false;
+    strokesByPageRef.current[current.activeIndex] = strokes;
+    commitScratchpad(
+      updateScratchpadPage(current, current.activeIndex, {
+        hasInk,
+        snapshotDataUrl: hasInk
+          ? canvasRef.current?.exportPngDataUrl()
+          : undefined,
+      }),
+    );
   }
 
   function abortGuide() {
@@ -164,6 +228,30 @@ export function TutorWorkspace() {
   useEffect(() => {
     sessionIdRef.current = session?.id ?? null;
   }, [session?.id]);
+
+  useEffect(() => {
+    if (state.view !== "ready" || !session?.id) {
+      return;
+    }
+    const sessionId = session.id;
+    const timerId = window.setInterval(() => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      const next = incrementElapsedSeconds(elapsedRef.current);
+      elapsedRef.current = next;
+      setDisplayedSeconds(next);
+      dispatch({
+        type: "elapsed_seconds_changed",
+        sessionId,
+        elapsedSeconds: next,
+      });
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [state.view, session?.id]);
 
   useEffect(() => {
     const scroller = chatScrollerRef.current;
@@ -287,27 +375,52 @@ export function TutorWorkspace() {
     }
   }
 
-  async function sendGuide(studentText: string, includeCanvas: boolean) {
+  async function sendGuide(
+    studentText: string,
+    includeCanvas: boolean,
+    extras?: {
+      typedAnswer?: string;
+      workPhotoDataUrl?: string;
+      canvasSnapshotDataUrls?: string[];
+    },
+  ) {
     if (state.view !== "ready" || state.pending || !session) {
       return;
     }
 
-    const canvasSnapshotDataUrl = includeCanvas
-      ? canvasRef.current?.exportPngDataUrl()
-      : undefined;
+    if (includeCanvas) {
+      persistCurrentPage();
+    }
+    const canvasSnapshotDataUrls = includeCanvas
+      ? extras?.canvasSnapshotDataUrls ??
+        selectNonBlankSnapshots(scratchpadRef.current)
+      : [];
+    const canvasSnapshotDataUrl = canvasSnapshotDataUrls[0];
+    const typed = extras?.typedAnswer?.trim() ?? "";
+    const workPhoto = extras?.workPhotoDataUrl;
     const text = studentText.trim();
-    if (!text && !canvasSnapshotDataUrl) {
-      dispatch({
-        type: "request_failed",
-        error: "請先寫下算式，或輸入想問老師的話。",
-      });
+    if (
+      !text &&
+      canvasSnapshotDataUrls.length === 0 &&
+      typed.length === 0 &&
+      !workPhoto
+    ) {
+      if (includeCanvas) {
+        setPaperHint(GUIDE_TEXT_REQUIRED_MESSAGE);
+      } else {
+        dispatch({
+          type: "request_failed",
+          error: GUIDE_TEXT_REQUIRED_MESSAGE,
+        });
+      }
       return;
     }
 
+    setPaperHint(null);
     const studentTurn: TutorTurn = {
       id: crypto.randomUUID(),
       role: "student",
-      text: text || "我把計算紙上的步驟送給老師看。",
+      text: text || typed || "我把計算紙上的步驟送給老師看。",
       canvasSnapshotDataUrl,
       createdAt: new Date().toISOString(),
     };
@@ -330,6 +443,12 @@ export function TutorWorkspace() {
           turns: session.turns,
           studentText: studentTurn.text,
           canvasSnapshotDataUrl,
+          canvasSnapshotDataUrls:
+            canvasSnapshotDataUrls.length > 0
+              ? canvasSnapshotDataUrls
+              : undefined,
+          typedAnswer: typed || undefined,
+          workPhotoDataUrl: workPhoto,
           settings,
         }),
       });
@@ -383,6 +502,70 @@ export function TutorWorkspace() {
     }
   }
 
+  async function chooseWorkPhoto(file: File) {
+    const mimeType = normalizeMimeType(file.type);
+    if (!mimeType) {
+      setWorkPhotoError(IMAGE_MIME_MESSAGE);
+      return;
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      setWorkPhotoError(IMAGE_TOO_LARGE_MESSAGE);
+      return;
+    }
+    try {
+      const imageDataUrl = await readFileAsDataUrl(file);
+      setWorkPhotoDataUrl(imageDataUrl);
+      setWorkPhotoError(null);
+      setPaperHint(null);
+    } catch {
+      setWorkPhotoError(IMAGE_MIME_MESSAGE);
+    }
+  }
+
+  function onWorkPhotoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (file) {
+      void chooseWorkPhoto(file);
+    }
+  }
+
+  function addPage() {
+    persistCurrentPage();
+    const current = scratchpadRef.current;
+    if (!canAddScratchpadPage(current)) {
+      return;
+    }
+    const next = addScratchpadPage(current, crypto.randomUUID());
+    strokesByPageRef.current = [...strokesByPageRef.current, []];
+    commitScratchpad(next);
+    canvasRef.current?.restoreStrokes([]);
+  }
+
+  function switchPage(index: number) {
+    persistCurrentPage();
+    const next = switchScratchpadPage(scratchpadRef.current, index);
+    commitScratchpad(next);
+    canvasRef.current?.restoreStrokes(
+      strokesByPageRef.current[next.activeIndex] ?? [],
+    );
+  }
+
+  function openZoom() {
+    persistCurrentPage();
+    setZoomSrc(canvasRef.current?.exportPngDataUrl() ?? "");
+    setZoomOpen(true);
+  }
+
+  function submitWork() {
+    persistCurrentPage();
+    void sendGuide("", true, {
+      typedAnswer,
+      workPhotoDataUrl: workPhotoDataUrl ?? undefined,
+      canvasSnapshotDataUrls: selectNonBlankSnapshots(scratchpadRef.current),
+    });
+  }
+
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     const file = event.dataTransfer.files[0];
@@ -394,6 +577,10 @@ export function TutorWorkspace() {
   function openSession(sessionId: string) {
     abortGuide();
     resetLocalUi();
+    const target = state.sessions.find((item) => item.id === sessionId);
+    const start = target?.elapsedSeconds ?? 0;
+    elapsedRef.current = start;
+    setDisplayedSeconds(start);
     dispatch({ type: "open_session", sessionId });
   }
 
@@ -475,6 +662,12 @@ export function TutorWorkspace() {
                 <span className="topic-sticker px-2.5 py-1 text-sm">
                   {session.problem.topic}
                 </span>
+                <p
+                  className="inline-flex min-h-11 items-center px-1 text-sm"
+                  data-testid="problem-timer"
+                >
+                  本題 {formatElapsedSeconds(displayedSeconds)}
+                </p>
                 <OutcomeBadge outcome={session.outcome} />
               </div>
             </>
@@ -612,11 +805,111 @@ export function TutorWorkspace() {
               }`}
             >
               <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {scratchpad.pages.map((page, index) => (
+                    <button
+                      key={page.id}
+                      type="button"
+                      aria-label={`第 ${index + 1} 頁計算紙`}
+                      aria-pressed={scratchpad.activeIndex === index}
+                      onClick={() => switchPage(index)}
+                      className={`inline-flex h-11 min-w-11 items-center justify-center rounded-[6px] border px-3 text-sm ${
+                        scratchpad.activeIndex === index
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                          : "border-[var(--border)] bg-[var(--surface)]"
+                      }`}
+                    >
+                      {index + 1}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-label="新增計算紙頁"
+                    disabled={!canAddScratchpadPage(scratchpad)}
+                    onClick={addPage}
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-lg disabled:opacity-40"
+                  >
+                    +
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openZoom}
+                    className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
+                  >
+                    放大檢視
+                  </button>
+                  {!canAddScratchpadPage(scratchpad) ? (
+                    <p className="text-sm text-[var(--ink-soft)]">
+                      {SCRATCHPAD_PAGE_LIMIT_MESSAGE}
+                    </p>
+                  ) : null}
+                </div>
                 <HandwritingCanvas key={session.id} ref={canvasRef} />
+                <div className="flex min-w-0 flex-col gap-2">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <label className="sr-only" htmlFor="typed-answer">
+                      輸入答案
+                    </label>
+                    <input
+                      id="typed-answer"
+                      aria-label="輸入答案"
+                      value={typedAnswer}
+                      onChange={(event) => setTypedAnswer(event.target.value)}
+                      placeholder="輸入答案，例如 A、x=4"
+                      className="min-h-11 min-w-0 flex-1 rounded-[6px] border border-[var(--border)] px-3"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => workPhotoInputRef.current?.click()}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm"
+                    >
+                      紙本算式
+                    </button>
+                    <input
+                      id={workPhotoInputId}
+                      ref={workPhotoInputRef}
+                      className="hidden"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      data-testid="work-photo-input"
+                      onChange={onWorkPhotoChange}
+                    />
+                  </div>
+                  {workPhotoDataUrl ? (
+                    <div className="flex items-center gap-2">
+                      <Image
+                        src={workPhotoDataUrl}
+                        alt="紙本算式預覽"
+                        width={88}
+                        height={88}
+                        unoptimized
+                        className="h-16 w-16 rounded-[6px] border border-[var(--border)] object-cover"
+                      />
+                      <button
+                        type="button"
+                        aria-label="移除紙本算式"
+                        onClick={() => setWorkPhotoDataUrl(null)}
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] px-3 text-sm"
+                      >
+                        移除
+                      </button>
+                    </div>
+                  ) : null}
+                  {workPhotoError ? (
+                    <p className="text-sm text-[var(--bad)]" role="alert">
+                      {workPhotoError}
+                    </p>
+                  ) : null}
+                  {paperHint ? (
+                    <p className="text-sm text-[var(--bad)]" role="alert">
+                      {paperHint}
+                    </p>
+                  ) : null}
+                </div>
                 <button
                   type="button"
                   disabled={ready.pending}
-                  onClick={() => void sendGuide("", true)}
+                  onClick={submitWork}
                   className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white hover:bg-[var(--accent-hover)] disabled:opacity-60"
                 >
                   送出算式給老師
@@ -762,6 +1055,49 @@ export function TutorWorkspace() {
         onChange={updateSettings}
         onClose={() => setSettingsOpen(false)}
       />
+
+      {zoomOpen ? (
+        <div
+          className="fixed inset-0 z-30 flex items-end justify-center bg-[rgb(38_35_32_/_0.35)] p-2 md:items-center md:p-3"
+          role="presentation"
+          onClick={() => setZoomOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="scratchpad-zoom-title"
+            data-testid="scratchpad-zoom-dialog"
+            className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col gap-3 overflow-auto rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg md:p-4"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center gap-2">
+              <h2
+                id="scratchpad-zoom-title"
+                className="mr-auto text-lg font-medium"
+              >
+                放大檢視
+              </h2>
+              <button
+                type="button"
+                onClick={() => setZoomOpen(false)}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-[6px] border border-[var(--border)] px-3 text-sm"
+              >
+                關閉
+              </button>
+            </div>
+            {zoomSrc ? (
+              <Image
+                src={zoomSrc}
+                alt="目前計算紙放大預覽"
+                width={1200}
+                height={900}
+                unoptimized
+                className="mx-auto max-h-[70dvh] w-auto max-w-full rounded-[10px] border border-[var(--border)] object-contain"
+              />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

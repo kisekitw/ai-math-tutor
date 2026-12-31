@@ -33,7 +33,7 @@ describe("loadSessions", () => {
 
   test("returns saved sessions", () => {
     localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify([session]));
-    expect(loadSessions()).toEqual([session]);
+    expect(loadSessions()).toEqual([{ ...session, elapsedSeconds: 0 }]);
   });
 
   test("degrades corrupt JSON to an empty list", () => {
@@ -57,7 +57,7 @@ describe("saveSessions", () => {
       trimmed: false,
       sessions: [session],
     });
-    expect(loadSessions()).toEqual([session]);
+    expect(loadSessions()).toEqual([{ ...session, elapsedSeconds: 0 }]);
   });
 
   test("trims the oldest sessions when storage quota is exceeded", () => {

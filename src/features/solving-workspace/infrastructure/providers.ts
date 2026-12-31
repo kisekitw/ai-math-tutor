@@ -14,16 +14,19 @@ import { parseImportedProblem } from "@/features/problem-import/server";
 import { DEFAULT_TUTOR_SETTINGS } from "@/features/tutor-settings";
 import {
   MODEL_RESPONSE_MESSAGE,
+  isImageMimeType,
   parseSocraticGuidance,
 } from "@/features/shared/domain";
 import type {
   GuideRequest,
+  ImageMimeType,
   ImportProblemRequest,
   ModelOption,
   ProblemAsset,
   SocraticGuidance,
   TutorSettings,
 } from "@/features/shared/domain";
+import { listGuideCanvasSnapshots } from "../domain/schema";
 
 export const TUTOR_UNCONFIGURED_MESSAGE =
   "尚未設定家教服務。請在伺服器設定 GEMINI_API_KEY，或啟用 TUTOR_TEST_MODE=1。";
@@ -322,18 +325,7 @@ export class GeminiTutorProvider implements TutorProvider {
   }
 
   async guide(request: GuideRequest): Promise<SocraticGuidance> {
-    const images = [
-      {
-        mimeType: request.problem.mimeType,
-        dataUrl: request.problem.imageDataUrl,
-      },
-    ];
-    if (request.canvasSnapshotDataUrl) {
-      images.push({
-        mimeType: "image/png",
-        dataUrl: request.canvasSnapshotDataUrl,
-      });
-    }
+    const images = guideRequestImages(request);
 
     const gaveUp = studentGaveUp(request.studentText);
     const settings = request.settings ?? DEFAULT_TUTOR_SETTINGS;
@@ -392,18 +384,7 @@ export class OpenAITutorProvider implements TutorProvider {
   }
 
   async guide(request: GuideRequest): Promise<SocraticGuidance> {
-    const images = [
-      {
-        mimeType: request.problem.mimeType,
-        dataUrl: request.problem.imageDataUrl,
-      },
-    ];
-    if (request.canvasSnapshotDataUrl) {
-      images.push({
-        mimeType: "image/png",
-        dataUrl: request.canvasSnapshotDataUrl,
-      });
-    }
+    const images = guideRequestImages(request);
     const gaveUp = studentGaveUp(request.studentText);
     const settings = request.settings ?? DEFAULT_TUTOR_SETTINGS;
     const raw = await generateOpenAIJson({
@@ -443,18 +424,7 @@ export class AnthropicTutorProvider implements TutorProvider {
   }
 
   async guide(request: GuideRequest): Promise<SocraticGuidance> {
-    const images = [
-      {
-        mimeType: request.problem.mimeType,
-        dataUrl: request.problem.imageDataUrl,
-      },
-    ];
-    if (request.canvasSnapshotDataUrl) {
-      images.push({
-        mimeType: "image/png",
-        dataUrl: request.canvasSnapshotDataUrl,
-      });
-    }
+    const images = guideRequestImages(request);
     const gaveUp = studentGaveUp(request.studentText);
     const settings = request.settings ?? DEFAULT_TUTOR_SETTINGS;
     const raw = await generateAnthropicJson({
@@ -886,6 +856,36 @@ async function readProviderErrorDetail(response: Response): Promise<string> {
   }
 
   return raw.trim().slice(0, 300);
+}
+
+function guideRequestImages(
+  request: GuideRequest,
+): Array<{ mimeType: string; dataUrl: string }> {
+  const images: Array<{ mimeType: string; dataUrl: string }> = [
+    {
+      mimeType: request.problem.mimeType,
+      dataUrl: request.problem.imageDataUrl,
+    },
+  ];
+  for (const dataUrl of listGuideCanvasSnapshots(request)) {
+    images.push({ mimeType: "image/png", dataUrl });
+  }
+  if (request.workPhotoDataUrl) {
+    images.push({
+      mimeType: mimeTypeFromDataUrl(request.workPhotoDataUrl),
+      dataUrl: request.workPhotoDataUrl,
+    });
+  }
+  return images;
+}
+
+function mimeTypeFromDataUrl(dataUrl: string): ImageMimeType {
+  const match = /^data:(image\/(?:png|jpeg|webp));base64,/.exec(dataUrl);
+  const mimeType = match?.[1];
+  if (mimeType && isImageMimeType(mimeType)) {
+    return mimeType;
+  }
+  return "image/png";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

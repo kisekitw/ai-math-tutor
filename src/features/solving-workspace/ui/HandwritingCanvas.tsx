@@ -9,19 +9,26 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+export type CanvasPoint = { x: number; y: number };
+
+export type CanvasStroke =
+  | { tool: "pen"; color: PenColor; points: CanvasPoint[] }
+  | { tool: "eraser"; points: CanvasPoint[] };
+
 export type HandwritingCanvasHandle = {
   exportPngDataUrl: () => string;
+  hasInk: () => boolean;
+  exportStrokes: () => CanvasStroke[];
+  restoreStrokes: (strokes: CanvasStroke[]) => void;
 };
 
 export type PenColor = "#262320" | "#1b6b63" | "#e05a3a";
 
 type Tool = "pen" | "eraser";
 
-type Point = { x: number; y: number };
+type Point = CanvasPoint;
 
-type Stroke =
-  | { tool: "pen"; color: PenColor; points: Point[] }
-  | { tool: "eraser"; points: Point[] };
+type Stroke = CanvasStroke;
 
 const DEFAULT_PEN_COLOR: PenColor = "#262320";
 const PAPER_COLOR = "#fffdf9";
@@ -50,6 +57,27 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
           return "";
         }
         return canvas.toDataURL("image/png");
+      },
+      hasInk: () =>
+        strokesRef.current.some(
+          (stroke) => stroke.tool === "pen" && stroke.points.length > 0,
+        ),
+      exportStrokes: () =>
+        strokesRef.current.map((stroke) => ({
+          ...stroke,
+          points: stroke.points.map((point) => ({ ...point })),
+        })),
+      restoreStrokes: (strokes: CanvasStroke[]) => {
+        const canvas = canvasRef.current;
+        strokesRef.current = strokes.map((stroke) => ({
+          ...stroke,
+          points: stroke.points.map((point) => ({ ...point })),
+        }));
+        currentStrokeRef.current = null;
+        setStrokeCount(strokesRef.current.length);
+        if (canvas) {
+          redraw(canvas, strokesRef.current);
+        }
       },
     }));
 

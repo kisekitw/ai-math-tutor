@@ -695,6 +695,56 @@ describe("GeminiTutorProvider", () => {
     expect(secondBody.systemInstruction?.parts?.[0]?.text).toContain("完整逐步解答");
   });
 
+  test("guide sends every non-blank canvas page and the work photo", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      observation: "看到你的算式了。",
+                      hintQuestion: "你打算先動哪一個？",
+                      nextMicroStep: "",
+                      isSolved: false,
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await instantRetryProvider().guide({
+      ...baseRequest,
+      canvasSnapshotDataUrls: [
+        "data:image/png;base64,cGFnZTE=",
+        "data:image/png;base64,cGFnZTI=",
+      ],
+      typedAnswer: "x = 4",
+      workPhotoDataUrl: "data:image/jpeg;base64,cGhvdG8=",
+    });
+
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      contents?: Array<{ parts?: Array<{ text?: string; inlineData?: { data?: string } }> }>;
+    };
+    const parts = body.contents?.[0]?.parts ?? [];
+    expect(parts[0]?.text).toContain("學生輸入的答案：x = 4");
+    expect(parts[0]?.text).toContain("學生附上了紙本算式照片");
+    expect(parts.filter((part) => part.inlineData).map((part) => part.inlineData?.data)).toEqual([
+      "aaa",
+      "cGFnZTE=",
+      "cGFnZTI=",
+      "cGhvdG8=",
+    ]);
+  });
+
   test("does not fall back when the fallback model matches the primary model", async () => {
     const fetchMock = vi.fn().mockResolvedValue(geminiUnavailableResponse());
     vi.stubGlobal("fetch", fetchMock);

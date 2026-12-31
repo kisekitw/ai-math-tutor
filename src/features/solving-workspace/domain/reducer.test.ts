@@ -327,6 +327,40 @@ describe("workspaceReducer", () => {
     expect(activeSession(initialWorkspaceState)).toBeNull();
   });
 
+  test("elapsed seconds persist on the active ready session", () => {
+    const ready = workspaceReducer(
+      workspaceReducer(initialWorkspaceState, {
+        type: "sessions_hydrated",
+        sessions: [sessionFrom("session-1", problem)],
+      }),
+      { type: "open_session", sessionId: "session-1" },
+    );
+    const timed = workspaceReducer(ready, {
+      type: "elapsed_seconds_changed",
+      sessionId: "session-1",
+      elapsedSeconds: 12.9,
+    });
+    expect(timed.view).toBe("ready");
+    if (timed.view !== "ready") {
+      throw new Error("expected ready");
+    }
+    expect(timed.sessions[0]?.elapsedSeconds).toBe(12);
+    expect(
+      workspaceReducer(timed, {
+        type: "elapsed_seconds_changed",
+        sessionId: "other",
+        elapsedSeconds: 3,
+      }),
+    ).toBe(timed);
+    expect(
+      workspaceReducer(initialWorkspaceState, {
+        type: "elapsed_seconds_changed",
+        sessionId: "session-1",
+        elapsedSeconds: 3,
+      }),
+    ).toBe(initialWorkspaceState);
+  });
+
   test("outcome and source labels stay in Traditional Chinese", () => {
     expect(outcomeLabel("in_progress")).toBe("解題中");
     expect(outcomeLabel("correct")).toBe("答對");

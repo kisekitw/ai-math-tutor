@@ -39,8 +39,37 @@ describe("visibleSessions", () => {
 test("parseSavedProblemSessions accepts a stored session list", () => {
   expect(parseSavedProblemSessions([session])).toEqual({
     ok: true,
-    value: [session],
+    value: [{ ...session, elapsedSeconds: 0 }],
   });
+});
+
+test("parseSavedProblemSession defaults missing elapsedSeconds to 0", () => {
+  const parsed = parseSavedProblemSession(session);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) {
+    throw new Error("expected stored session to parse");
+  }
+  expect(parsed.value.elapsedSeconds).toBe(0);
+});
+
+test("parseSavedProblemSession keeps a stored elapsedSeconds value", () => {
+  const parsed = parseSavedProblemSession({ ...session, elapsedSeconds: 42.8 });
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) {
+    throw new Error("expected stored session to parse");
+  }
+  expect(parsed.value.elapsedSeconds).toBe(42);
+});
+
+test("parseSavedProblemSession defaults invalid elapsedSeconds to 0", () => {
+  for (const elapsedSeconds of [-3, Number.NaN, "12", null]) {
+    const parsed = parseSavedProblemSession({ ...session, elapsedSeconds });
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      throw new Error("expected stored session to parse");
+    }
+    expect(parsed.value.elapsedSeconds).toBe(0);
+  }
 });
 
 test("parseSavedProblemSession rejects incomplete stored records", () => {

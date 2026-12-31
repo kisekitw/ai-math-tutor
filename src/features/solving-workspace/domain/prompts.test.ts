@@ -163,6 +163,21 @@ test("guide prompts cover high-school grade, remaining personas, history, and ca
   expect(withHistory).toContain("老師：接下來呢？");
   expect(withHistory).toContain("學生附上了目前的計算紙截圖");
   expect(withHistory).toContain("學生送出了計算紙，沒有另外打字。");
+
+  const withWork = buildGuideUserPrompt({
+    problem: sampleProblem,
+    turns: [],
+    studentText: "請看我的答案",
+    canvasSnapshotDataUrls: [
+      "data:image/png;base64,aaa",
+      "data:image/png;base64,bbb",
+    ],
+    typedAnswer: "x = 4",
+    workPhotoDataUrl: "data:image/jpeg;base64,ccc",
+  });
+  expect(withWork).toContain("學生輸入的答案：x = 4");
+  expect(withWork).toContain("學生附上了 2 頁有筆跡的計算紙截圖");
+  expect(withWork).toContain("學生附上了紙本算式照片");
   expect(problemSummary(sampleProblem)).toBe(
     "一元一次方程式：解方程式：2x + 3 = 11",
   );

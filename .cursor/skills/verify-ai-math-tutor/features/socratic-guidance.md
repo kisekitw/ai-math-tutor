@@ -12,7 +12,7 @@ A student writes steps on dotted paper and gets a Socratic reply that does not g
 
 - Import a problem through the cropper. The tutor pane first shows a persona opening greeting.
 - Write on `計算紙`.
-- Choose `送出算式給老師`, a quick chip, or type a message and choose `送出`.
+- Choose `送出算式給老師`, a quick chip, or type a message and choose `送出`. A typed answer in `輸入答案` or a `紙本算式` photo can also be submitted with `送出算式給老師`.
 - On a 390px-wide screen, switch between `計算紙` and `家教對話`.
 
 ## Driving it with Playwright

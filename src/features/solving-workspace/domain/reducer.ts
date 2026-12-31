@@ -8,6 +8,7 @@ import type {
   TutorTurn,
   WorkspaceState,
 } from "@/features/shared/domain";
+import { parseElapsedSeconds } from "./timer";
 
 export const initialWorkspaceState: WorkspaceState = {
   view: "center",
@@ -41,7 +42,12 @@ export type WorkspaceAction =
   | { type: "request_failed"; error: string }
   | { type: "student_turn_added"; turn: TutorTurn }
   | { type: "tutor_turn_added"; turn: TutorTurn }
-  | { type: "storage_warning"; warning: string };
+  | { type: "storage_warning"; warning: string }
+  | {
+      type: "elapsed_seconds_changed";
+      sessionId: string;
+      elapsedSeconds: number;
+    };
 
 export function workspaceReducer(
   state: WorkspaceState,
@@ -206,6 +212,23 @@ export function workspaceReducer(
         return state;
       }
       return { ...state, storageWarning: action.warning };
+    case "elapsed_seconds_changed": {
+      if (state.view !== "ready" || state.activeSessionId !== action.sessionId) {
+        return state;
+      }
+      const elapsedSeconds = parseElapsedSeconds(action.elapsedSeconds);
+      return {
+        ...state,
+        sessions: updateSession(
+          state.sessions,
+          action.sessionId,
+          (session) => ({
+            ...session,
+            elapsedSeconds,
+          }),
+        ),
+      };
+    }
     default: {
       const exhaustive: never = action;
       return exhaustive;

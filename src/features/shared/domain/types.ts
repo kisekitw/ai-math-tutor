@@ -45,6 +45,7 @@ export type SavedProblemSession = {
   outcome: ProblemOutcome | "in_progress";
   createdAt: string;
   updatedAt: string;
+  elapsedSeconds?: number;
 };
 
 export type SessionFilter = "all" | ProblemSourceKind;
@@ -134,5 +135,8 @@ export type GuideRequest = {
   turns: TutorTurn[];
   studentText: string;
   canvasSnapshotDataUrl?: string;
+  canvasSnapshotDataUrls?: string[];
+  typedAnswer?: string;
+  workPhotoDataUrl?: string;
   settings?: TutorSettings;
 };
