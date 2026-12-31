@@ -1,6 +1,6 @@
 # AI 數學家教 verification map
 
-This directory is the maintained source for verifying user-facing Slice 1, Slice 2, Slice 3, and Slice 4A behavior.
+This directory is the maintained source for verifying user-facing Slice 1, Slice 2, Slice 3, Slice 4A, and Slice 4A.1 behavior.
 
 ## Baseline preconditions
 
@@ -27,3 +27,4 @@ This directory is the maintained source for verifying user-facing Slice 1, Slice
 - [Learning center, cropper, and problem switcher](./learning-center.md) covers homework or exam tags, saved problems, and switching.
 - [AI settings, personas, models, and math-focus guardrail](./ai-settings.md) covers grade, guidance mode, persona, model switching, opening greetings, and off-topic chat.
 - [Scratchpad pages, timer, typed answers, and work photos](./work-tools.md) covers the 6-page scratchpad, writable fullscreen zoom and pan, problem timer, bottom answer bar, and paper work-photo upload.
+- [Fullscreen problem peek](./fullscreen-problem.md) covers seeing the imported problem while writing on the fullscreen canvas.

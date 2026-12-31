@@ -14,8 +14,9 @@ A student can keep up to 6 bounded scratchpad pages, open a writable fullscreen 
 
 - Import a problem. The solving header shows `本題 MM:SS`.
 - Use page pills `1`..`N`, `+`, and `全螢幕` above the canvas.
-- In fullscreen, write on the sheet, pinch or Ctrl+wheel to zoom, and choose `適合畫面` to see the whole page. Choose `返回` to leave fullscreen.
+- In fullscreen, write on the sheet, pinch or Ctrl+wheel to zoom, and choose `適合畫面` to see the whole page. Choose `返回` to leave fullscreen. On phone, `清除` and `適合畫面` live in `⋯`.
 - On a touch-only phone, one finger draws. Two fingers pan and pinch. `✋ 抓手` makes one finger pan.
+- To reread the problem in fullscreen, use `📄 題目` on phone or `題目縮圖` on desktop. See [Fullscreen problem peek](./fullscreen-problem.md).
 - Type in `輸入答案`, or choose `紙本算式` to attach a photo.
 - Choose `送出算式給老師` when any of canvas ink, typed answer, or work photo is present. The tutor always receives the whole page, even if the current view is zoomed or panned.
 
