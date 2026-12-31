@@ -392,6 +392,11 @@ Then("計算紙縮放比例已改變", async ({ page }) => {
 
 Given("學生使用 390x844 觸控螢幕", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const session = await page.context().newCDPSession(page);
+  await session.send("Emulation.setTouchEmulationEnabled", {
+    enabled: true,
+    maxTouchPoints: 5,
+  });
 });
 
 When("學生用單指在計算紙畫一筆", async ({ page }) => {
@@ -469,7 +474,7 @@ When("學生用滾輪平移計算紙", async ({ page }) => {
   await rememberView(page);
   const box = await canvasBox(page);
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, 120);
+  await page.mouse.wheel(0, 24);
 });
 
 Then("計算紙視角已平移", async ({ page }) => {
