@@ -17,6 +17,7 @@ import {
   type CanvasStroke,
   type HandwritingCanvasHandle,
 } from "./HandwritingCanvas";
+import { FullscreenProblemPeek } from "./FullscreenProblemPeek";
 import { ImageCropper } from "@/features/problem-import";
 import { LearningCenter } from "@/features/learning-center";
 import { SettingsModal } from "@/features/tutor-settings";
@@ -37,6 +38,11 @@ import {
   formatElapsedSeconds,
   incrementElapsedSeconds,
 } from "../domain/timer";
+import {
+  closedProblemPeek,
+  fullscreenChromeForWidth,
+  problemPeekReducer,
+} from "../domain/problem-peek";
 import {
   parseProblemAsset,
   parseSocraticGuidance,
@@ -115,8 +121,19 @@ export function TutorWorkspace() {
   const [workPhotoError, setWorkPhotoError] = useState<string | null>(null);
   const [paperHint, setPaperHint] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [problemPeek, dispatchProblemPeek] = useReducer(
+    problemPeekReducer,
+    closedProblemPeek,
+  );
+  const viewportWidth = useSyncExternalStore(
+    subscribeViewportWidth,
+    getViewportWidth,
+    getViewportWidthServerSnapshot,
+  );
   const [displayedSeconds, setDisplayedSeconds] = useState(0);
   const elapsedRef = useRef(0);
+  const fullscreenChrome = fullscreenChromeForWidth(viewportWidth);
+  const phoneFullscreen = fullscreen && fullscreenChrome === "phone";
 
   function resetScratchpad() {
     const next = createScratchpad();
@@ -135,6 +152,7 @@ export function TutorWorkspace() {
     setWorkPhotoError(null);
     setPaperHint(null);
     setFullscreen(false);
+    dispatchProblemPeek({ type: "dismiss" });
     elapsedRef.current = 0;
     setDisplayedSeconds(0);
     resetScratchpad();
@@ -556,6 +574,7 @@ export function TutorWorkspace() {
 
   function closeFullscreen() {
     persistCurrentPage();
+    dispatchProblemPeek({ type: "dismiss" });
     setFullscreen(false);
   }
 
@@ -806,13 +825,37 @@ export function TutorWorkspace() {
               className={
                 fullscreen
                   ? "fixed inset-0 z-40 flex min-h-0 min-w-0 flex-col bg-[var(--ground)]"
-                  : `min-h-0 min-w-0 flex-col border-[var(--border)] md:flex md:w-[55%] md:border-r ${
+                  : `relative min-h-0 min-w-0 flex-col border-[var(--border)] md:flex md:w-[55%] md:border-r ${
                       mobileTab === "paper" ? "flex flex-1" : "hidden md:flex"
                     }`
               }
             >
-              <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+              <div
+                className={`relative flex min-h-0 min-w-0 flex-1 flex-col ${
+                  phoneFullscreen ? "gap-2 overflow-visible p-2" : "gap-3 overflow-hidden p-4"
+                }`}
+              >
+                {phoneFullscreen ? null : (
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {fullscreen && fullscreenChrome === "wide" ? (
+                    <button
+                      type="button"
+                      aria-label="題目縮圖"
+                      title="題目縮圖"
+                      aria-pressed={problemPeek.status === "open"}
+                      onClick={() => dispatchProblemPeek({ type: "toggle" })}
+                      className="relative z-40 inline-flex h-14 w-14 items-center justify-center overflow-hidden rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-0.5"
+                    >
+                      <Image
+                        src={session.problem.imageDataUrl}
+                        alt=""
+                        width={56}
+                        height={56}
+                        unoptimized
+                        className="h-full w-full object-cover"
+                      />
+                    </button>
+                  ) : null}
                   {scratchpad.pages.map((page, index) => (
                     <button
                       key={page.id}
@@ -861,7 +904,31 @@ export function TutorWorkspace() {
                     </p>
                   ) : null}
                 </div>
-                <HandwritingCanvas key={session.id} ref={canvasRef} />
+                )}
+                <HandwritingCanvas
+                  key={session.id}
+                  ref={canvasRef}
+                  compactToolbar={phoneFullscreen}
+                  canAddPage={canAddScratchpadPage(scratchpad)}
+                  onAddPage={phoneFullscreen ? addPage : undefined}
+                  leadingToolbar={
+                    phoneFullscreen ? (
+                      <PhoneFullscreenLeading
+                        scratchpad={scratchpad}
+                        onSwitchPage={switchPage}
+                        onClose={closeFullscreen}
+                      />
+                    ) : undefined
+                  }
+                />
+                {fullscreen ? (
+                  <FullscreenProblemPeek
+                    problem={session.problem}
+                    chrome={fullscreenChrome}
+                    state={problemPeek}
+                    dispatch={dispatchProblemPeek}
+                  />
+                ) : null}
                 {fullscreen ? null : (
                 <div className="flex min-w-0 flex-col gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1078,6 +1145,57 @@ export function TutorWorkspace() {
       />
 
     </div>
+  );
+}
+
+function subscribeViewportWidth(onStoreChange: () => void) {
+  window.addEventListener("resize", onStoreChange);
+  return () => window.removeEventListener("resize", onStoreChange);
+}
+
+function getViewportWidth() {
+  return window.innerWidth;
+}
+
+function getViewportWidthServerSnapshot() {
+  return 1280;
+}
+
+function PhoneFullscreenLeading({
+  scratchpad,
+  onSwitchPage,
+  onClose,
+}: {
+  scratchpad: ScratchpadState;
+  onSwitchPage: (index: number) => void;
+  onClose: () => void;
+}) {
+  return (
+    <>
+      {scratchpad.pages.map((page, index) => (
+        <button
+          key={page.id}
+          type="button"
+          aria-label={`第 ${index + 1} 頁計算紙`}
+          aria-pressed={scratchpad.activeIndex === index}
+          onClick={() => onSwitchPage(index)}
+          className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border px-2 text-sm ${
+            scratchpad.activeIndex === index
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
+              : "border-[var(--border)] bg-[var(--surface)]"
+          }`}
+        >
+          {index + 1}
+        </button>
+      ))}
+      <button
+        type="button"
+        onClick={onClose}
+        className="inline-flex h-11 min-w-11 shrink-0 items-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+      >
+        返回
+      </button>
+    </>
   );
 }
 

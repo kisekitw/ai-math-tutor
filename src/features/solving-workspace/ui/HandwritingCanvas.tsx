@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import {
   classifyPointer,
@@ -80,8 +81,23 @@ const PEN_SWATCHES: { color: PenColor; label: string }[] = [
   { color: "#e05a3a", label: "珊瑚紅筆" },
 ];
 
-export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
-  function HandwritingCanvas(_props, ref) {
+export const HandwritingCanvas = forwardRef<
+  HandwritingCanvasHandle,
+  {
+    compactToolbar?: boolean;
+    leadingToolbar?: ReactNode;
+    onAddPage?: () => void;
+    canAddPage?: boolean;
+  }
+>(function HandwritingCanvas(
+  {
+    compactToolbar = false,
+    leadingToolbar,
+    onAddPage,
+    canAddPage = true,
+  },
+  ref,
+) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const strokesRef = useRef<Stroke[]>([]);
     const currentStrokeRef = useRef<Stroke | null>(null);
@@ -97,6 +113,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
     const [penColor, setPenColor] = useState<PenColor>(DEFAULT_PEN_COLOR);
     const [handTool, setHandTool] = useState(false);
     const [zoomPercent, setZoomPercent] = useState(100);
+    const [overflowOpen, setOverflowOpen] = useState(false);
     const [, setStrokeCount] = useState(0);
 
     useImperativeHandle(ref, () => ({
@@ -479,6 +496,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
       strokesRef.current = [];
       currentStrokeRef.current = null;
       setStrokeCount(0);
+      setOverflowOpen(false);
       paint(canvas);
     }
 
@@ -496,6 +514,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
       }
       layoutModeRef.current = "fit";
       viewportRef.current = fitViewport(viewSizeRef.current, SHEET_SIZE);
+      setOverflowOpen(false);
       paint(canvas);
     }
 
@@ -506,12 +525,16 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
     }
 
     return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+      <div
+        className={`flex min-h-0 min-w-0 flex-1 flex-col ${compactToolbar ? "gap-2" : "gap-3"}`}
+      >
         <div
-          className="flex flex-wrap items-center gap-2"
+          className={`flex items-center ${compactToolbar ? "flex-nowrap gap-1" : "flex-wrap gap-2"}`}
           role="toolbar"
           aria-label="計算紙工具"
+          data-testid="scratchpad-toolbar"
         >
+          {leadingToolbar}
           <ToolButton
             label="畫筆"
             pressed={tool === "pen" && !handTool}
@@ -537,16 +560,20 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
           <ToolButton label="復原" onClick={undo}>
             <UndoIcon />
           </ToolButton>
-          <ToolButton label="清除" onClick={clear}>
-            <ClearIcon />
-          </ToolButton>
+          {compactToolbar ? null : (
+            <ToolButton label="清除" onClick={clear}>
+              <ClearIcon />
+            </ToolButton>
+          )}
           <button
             type="button"
             aria-label="✋ 抓手"
             title="✋ 抓手"
             aria-pressed={handTool}
             onClick={toggleHand}
-            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border px-2 text-sm ${
+            className={`inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border text-sm ${
+              compactToolbar ? "px-1" : "px-2"
+            } ${
               handTool
                 ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
                 : "border-[var(--border)] bg-[var(--surface)]"
@@ -554,28 +581,90 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
           >
             ✋ 抓手
           </button>
-          <button
-            type="button"
-            aria-label="適合畫面"
-            title="適合畫面"
-            onClick={fitPage}
-            className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
-          >
-            適合畫面
-          </button>
-          <p
-            className="inline-flex h-11 min-w-11 shrink-0 items-center px-1 text-sm"
-            data-testid="scratchpad-zoom"
-          >
-            {zoomPercent}%
-          </p>
-          <div className="ml-1 hidden items-center gap-2 md:flex">
-            <PenColorButtons
-              penColor={penColor}
-              tool={tool}
-              onChoose={choosePen}
-            />
-          </div>
+          {compactToolbar ? (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                aria-label="⋯"
+                title="⋯"
+                aria-expanded={overflowOpen}
+                aria-haspopup="menu"
+                onClick={() => setOverflowOpen((open) => !open)}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-lg"
+              >
+                ⋯
+              </button>
+              {overflowOpen ? (
+                <div
+                  role="menu"
+                  aria-label="更多計算紙工具"
+                  className="absolute top-12 right-0 z-30 flex min-w-36 flex-col gap-1 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-md"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="清除"
+                    title="清除"
+                    onClick={clear}
+                    className="inline-flex min-h-11 items-center rounded-[6px] px-3 text-sm"
+                  >
+                    清除
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-label="適合畫面"
+                    title="適合畫面"
+                    onClick={fitPage}
+                    className="inline-flex min-h-11 items-center rounded-[6px] px-3 text-sm"
+                  >
+                    適合畫面
+                  </button>
+                  {onAddPage ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-label="新增計算紙頁"
+                      title="新增計算紙頁"
+                      disabled={!canAddPage}
+                      onClick={() => {
+                        onAddPage();
+                        setOverflowOpen(false);
+                      }}
+                      className="inline-flex min-h-11 items-center rounded-[6px] px-3 text-sm disabled:opacity-40"
+                    >
+                      新增計算紙頁
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                aria-label="適合畫面"
+                title="適合畫面"
+                onClick={fitPage}
+                className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+              >
+                適合畫面
+              </button>
+              <p
+                className="inline-flex h-11 min-w-11 shrink-0 items-center px-1 text-sm"
+                data-testid="scratchpad-zoom"
+              >
+                {zoomPercent}%
+              </p>
+              <div className="ml-1 hidden items-center gap-2 md:flex">
+                <PenColorButtons
+                  penColor={penColor}
+                  tool={tool}
+                  onChoose={choosePen}
+                />
+              </div>
+            </>
+          )}
         </div>
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
           <canvas
