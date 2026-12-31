@@ -224,7 +224,12 @@ test.describe("Usability Gate", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
 
-    await expect(page.getByRole("button", { name: "拍照" })).toHaveText("拍照");
+    await expect(
+      page.getByRole("button", { name: "拍照", exact: true }),
+    ).toHaveText("拍照");
+    await expect(page.getByRole("button", { name: "用手機拍照" })).toHaveText(
+      "用手機拍照",
+    );
     await expect(page.getByRole("button", { name: "選擇圖片" })).toHaveText(
       "選擇圖片",
     );
