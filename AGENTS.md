@@ -75,10 +75,22 @@ Install dependencies with `npm install`.
 | Unit tests | `npm test` |
 | Mutation tests | `npm run test:mutation` |
 | Playwright e2e | `npm run test:e2e` |
+| Playwright BDD | `npm run test:bdd` |
+| Spec-lock check | `npm run verify:spec-lock -- <spec-commit-sha>` |
 
 `npm run test:mutation` runs StrykerJS against `src/features/**/domain/**/*.ts`. The mutation score must stay at or above `80`, the `thresholds.break` value in `stryker.config.mjs`.
 
-Playwright builds and starts the Next.js app through `webServer` in `playwright.config.ts`. Install the Chromium browser once with `npx playwright install chromium`.
+Playwright builds and starts the Next.js app through `webServer` in `playwright.config.ts`. `npm run test:bdd` uses the same `TUTOR_TEST_MODE=1` webServer in `playwright.bdd.config.ts`. Install the Chromium browser once with `npx playwright install chromium`.
+
+## BDD, Example Mapping, and Spec-Lock
+
+Write the behavioral spec before the implementation.
+
+1. Run Example Mapping for the slice. Capture Rules, Concrete Examples, and Open Questions. Do not start coding while an Open Question still changes the examples.
+2. Commit `features/<slice>.feature` first. That commit is the immutable spec commit.
+3. After the spec commit, implementation agents must never edit `features/**/*.feature`. Change steps, app code, or tests instead. If the examples themselves are wrong, stop and make a new spec commit on purpose.
+4. Run `npm run test:bdd` with unit tests (`npm test`), mutation tests (`npm run test:mutation`), and Playwright e2e (`npm run test:e2e`).
+5. Independent reviewers run `npm run verify:spec-lock -- <spec-commit-sha>`. The command diffs `features/` from that SHA to `HEAD` and fails if any `.feature` file changed.
 
 ## Anti-rules
 

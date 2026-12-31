@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:mutation": "stryker run"
+    "test:bdd": "bddgen -c playwright.bdd.config.ts && playwright test -c playwright.bdd.config.ts",
+    "test:mutation": "stryker run",
+    "verify:spec-lock": "node scripts/verify-spec-lock.mjs"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -32,6 +34,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "jsdom": "^31.3.0",
+    "playwright-bdd": "^10.0.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"
