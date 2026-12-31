@@ -534,6 +534,13 @@ export const HandwritingCanvas = forwardRef<
           aria-label="計算紙工具"
           data-testid="scratchpad-toolbar"
         >
+          <div
+            className={
+              compactToolbar
+                ? "flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+                : "contents"
+            }
+          >
           {leadingToolbar}
           <ToolButton
             label="畫筆"
@@ -579,8 +586,35 @@ export const HandwritingCanvas = forwardRef<
                 : "border-[var(--border)] bg-[var(--surface)]"
             }`}
           >
-            ✋ 抓手
+            {compactToolbar ? "✋" : "✋ 抓手"}
           </button>
+          {compactToolbar ? null : (
+            <>
+              <button
+                type="button"
+                aria-label="適合畫面"
+                title="適合畫面"
+                onClick={fitPage}
+                className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
+              >
+                適合畫面
+              </button>
+              <p
+                className="inline-flex h-11 min-w-11 shrink-0 items-center px-1 text-sm"
+                data-testid="scratchpad-zoom"
+              >
+                {zoomPercent}%
+              </p>
+              <div className="ml-1 hidden items-center gap-2 md:flex">
+                <PenColorButtons
+                  penColor={penColor}
+                  tool={tool}
+                  onChoose={choosePen}
+                />
+              </div>
+            </>
+          )}
+          </div>
           {compactToolbar ? (
             <div className="relative shrink-0">
               <button
@@ -639,32 +673,7 @@ export const HandwritingCanvas = forwardRef<
                 </div>
               ) : null}
             </div>
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-label="適合畫面"
-                title="適合畫面"
-                onClick={fitPage}
-                className="inline-flex h-11 min-w-11 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm"
-              >
-                適合畫面
-              </button>
-              <p
-                className="inline-flex h-11 min-w-11 shrink-0 items-center px-1 text-sm"
-                data-testid="scratchpad-zoom"
-              >
-                {zoomPercent}%
-              </p>
-              <div className="ml-1 hidden items-center gap-2 md:flex">
-                <PenColorButtons
-                  penColor={penColor}
-                  tool={tool}
-                  onChoose={choosePen}
-                />
-              </div>
-            </>
-          )}
+          ) : null}
         </div>
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
           <canvas

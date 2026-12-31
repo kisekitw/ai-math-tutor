@@ -28,6 +28,7 @@ export function FullscreenProblemPeek({
 }) {
   const holdTimerRef = useRef<number | null>(null);
   const holdStartedRef = useRef(false);
+  const holdPointerIdRef = useRef<number | null>(null);
   const visible = isProblemCardVisible(state);
 
   useEffect(() => {
@@ -47,6 +48,7 @@ export function FullscreenProblemPeek({
 
   function endHold() {
     clearHoldTimer();
+    holdPointerIdRef.current = null;
     if (holdStartedRef.current) {
       holdStartedRef.current = false;
       dispatch({ type: "peek_end" });
@@ -57,7 +59,11 @@ export function FullscreenProblemPeek({
 
   function onPhonePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault();
+    if (holdPointerIdRef.current !== null) {
+      return;
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
+    holdPointerIdRef.current = event.pointerId;
     holdStartedRef.current = false;
     clearHoldTimer();
     holdTimerRef.current = window.setTimeout(() => {
@@ -68,11 +74,18 @@ export function FullscreenProblemPeek({
 
   function onPhonePointerUp(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault();
+    if (holdPointerIdRef.current !== event.pointerId) {
+      return;
+    }
     endHold();
   }
 
-  function onPhonePointerCancel() {
+  function onPhonePointerCancel(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (holdPointerIdRef.current !== event.pointerId) {
+      return;
+    }
     clearHoldTimer();
+    holdPointerIdRef.current = null;
     if (holdStartedRef.current) {
       holdStartedRef.current = false;
       dispatch({ type: "peek_end" });
@@ -91,18 +104,23 @@ export function FullscreenProblemPeek({
           onPointerUp={onPhonePointerUp}
           onPointerCancel={onPhonePointerCancel}
           onPointerLeave={(event) => {
-            if (event.buttons === 0 && !holdStartedRef.current) {
+            if (
+              holdPointerIdRef.current === event.pointerId &&
+              event.buttons === 0 &&
+              !holdStartedRef.current
+            ) {
               clearHoldTimer();
             }
           }}
-          className="absolute right-3 bottom-3 z-40 inline-flex h-16 w-16 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-1 text-center text-[11px] leading-tight shadow-md"
+          className="absolute right-3 bottom-3 z-40 flex h-16 w-16 touch-none flex-col items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-1 text-center leading-none shadow-md"
         >
-          📄 題目
+          <span aria-hidden="true">📄</span>
+          <span className="whitespace-nowrap">題目</span>
         </button>
       ) : null}
       {visible ? (
         <div
-          className="absolute inset-0 z-30"
+          className="absolute inset-0 z-30 touch-none"
           data-testid="fullscreen-problem-layer"
         >
           <button
