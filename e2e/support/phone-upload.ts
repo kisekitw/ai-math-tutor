@@ -110,3 +110,39 @@ export async function openPhoneUploadPageFromShortCode(
   await world.phone.getByLabel("輸入短碼").fill(shortCode);
   await world.phone.getByRole("button", { name: "開啟上傳頁" }).click();
 }
+
+export async function reopenOriginalPhoneUploadPage(world: PhoneUploadWorld) {
+  expect(world.uploadUrl.length).toBeGreaterThan(0);
+  await world.phone.goto(world.uploadUrl);
+}
+
+export async function sendPhoneFiles(
+  world: PhoneUploadWorld,
+  inputTestId: "phone-camera-input" | "phone-album-input",
+  files: string | string[] | { name: string; mimeType: string; buffer: Buffer },
+) {
+  const input = world.phone.getByTestId(inputTestId);
+  await expect(input).toBeVisible();
+  await input.setInputFiles(files);
+  await world.phone.getByRole("button", { name: "傳到電腦" }).click();
+}
+
+export async function expectPhoneSentMessage(world: PhoneUploadWorld) {
+  await expect(
+    world.phone.getByText("已傳到電腦 ✓，請回電腦按 🔄 重新整理"),
+  ).toBeVisible();
+}
+
+export async function expectReceivedPhotoCount(
+  world: PhoneUploadWorld,
+  count: number,
+) {
+  for (let index = 1; index <= count; index += 1) {
+    await expect(
+      world.desktop.getByTestId(`phone-received-photo-${index}`),
+    ).toBeVisible();
+  }
+  await expect(
+    world.desktop.getByTestId(`phone-received-photo-${count + 1}`),
+  ).toHaveCount(0);
+}

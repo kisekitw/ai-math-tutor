@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import { problemImage } from "../helpers";
+import { tryGetWorld } from "../support/phone-upload";
 
 const { Given, When, Then } = createBdd();
 
@@ -93,7 +94,9 @@ Then("新增計算紙頁按鈕停用", async ({ page }) => {
 });
 
 Then("畫面顯示 {string}", async ({ page }, text: string) => {
-  await expect(page.getByText(text)).toBeVisible();
+  const world = tryGetWorld(page);
+  const target = world?.desktop ?? page;
+  await expect(target.getByText(text)).toBeVisible();
 });
 
 type CanvasView = {

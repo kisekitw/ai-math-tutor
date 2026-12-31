@@ -2,6 +2,8 @@ import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import {
   closePhoneUploadWorld,
+  expectPhoneSentMessage,
+  expectReceivedPhotoCount,
   getWorld,
   openBlankDesktopImport,
   openPhoneUploadPageFromQr,
@@ -9,6 +11,8 @@ import {
   openPhoneUploadWorld,
   openQrDialog,
   problemPhoto,
+  reopenOriginalPhoneUploadPage,
+  sendPhoneFiles,
   worksheetPhoto,
 } from "../support/phone-upload";
 
@@ -56,6 +60,11 @@ When("手機以畫面上的短碼開啟上傳頁", async ({ page }) => {
   await openPhoneUploadPageFromShortCode(world);
 });
 
+When("手機再次開啟原本的上傳頁", async ({ page }) => {
+  const world = getWorld(page);
+  await reopenOriginalPhoneUploadPage(world);
+});
+
 When("手機輸入錯誤短碼 {string}", async ({ page }, shortCode: string) => {
   const world = getWorld(page);
   await world.phone.getByLabel("輸入短碼").fill(shortCode);
@@ -64,39 +73,55 @@ When("手機輸入錯誤短碼 {string}", async ({ page }, shortCode: string) =>
 
 When("手機選擇合法題目照片並送出", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByTestId("phone-photo-input")).toBeVisible();
-  await world.phone.getByTestId("phone-photo-input").setInputFiles(worksheetPhoto);
-  await world.phone.getByRole("button", { name: "傳到電腦" }).click();
+  await sendPhoneFiles(world, "phone-camera-input", worksheetPhoto);
+  await expectPhoneSentMessage(world);
 });
 
-When("手機再上傳第二張合法題目照片", async ({ page }) => {
+When("手機連續上傳 3 張合法題目照片", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByTestId("phone-photo-input")).toBeVisible();
-  await world.phone.getByTestId("phone-photo-input").setInputFiles(problemPhoto);
-  await world.phone.getByRole("button", { name: "傳到電腦" }).click();
-  await expect(world.phone.getByText("已傳到電腦 ✓")).toBeVisible();
+  await sendPhoneFiles(world, "phone-camera-input", worksheetPhoto);
+  await expectPhoneSentMessage(world);
+  await sendPhoneFiles(world, "phone-camera-input", problemPhoto);
+  await expectPhoneSentMessage(world);
+  await sendPhoneFiles(world, "phone-camera-input", worksheetPhoto);
+  await expectPhoneSentMessage(world);
+});
+
+When("手機從相簿一次選擇 3 張合法題目照片並送出", async ({ page }) => {
+  const world = getWorld(page);
+  await sendPhoneFiles(world, "phone-album-input", [
+    worksheetPhoto,
+    problemPhoto,
+    worksheetPhoto,
+  ]);
+});
+
+When("手機用相機拍一張合法題目照片並送出", async ({ page }) => {
+  const world = getWorld(page);
+  await sendPhoneFiles(world, "phone-camera-input", worksheetPhoto);
+});
+
+When("手機再用相機拍第二張合法題目照片並送出", async ({ page }) => {
+  const world = getWorld(page);
+  await sendPhoneFiles(world, "phone-camera-input", problemPhoto);
 });
 
 When("手機選擇非圖片檔並送出", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByTestId("phone-photo-input")).toBeVisible();
-  await world.phone.getByTestId("phone-photo-input").setInputFiles({
+  await sendPhoneFiles(world, "phone-album-input", {
     name: "notes.txt",
     mimeType: "text/plain",
     buffer: Buffer.from("not-an-image"),
   });
-  await world.phone.getByRole("button", { name: "傳到電腦" }).click();
 });
 
 When("手機選擇超過 10MB 的圖片並送出", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.phone.getByTestId("phone-photo-input")).toBeVisible();
-  await world.phone.getByTestId("phone-photo-input").setInputFiles({
+  await sendPhoneFiles(world, "phone-album-input", {
     name: "huge.jpg",
     mimeType: "image/jpeg",
     buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 1),
   });
-  await world.phone.getByRole("button", { name: "傳到電腦" }).click();
 });
 
 When("學生在電腦選擇這張收到的照片", async ({ page }) => {
@@ -117,6 +142,14 @@ When("學生在電腦點擊 {string}", async ({ page }, label: string) => {
   await world.desktop.getByRole("button", { name: label }).click();
 });
 
+When("學生未按關閉就重新載入電腦頁面", async ({ page }) => {
+  const world = getWorld(page);
+  await world.desktop.reload();
+  await expect(
+    world.desktop.getByRole("heading", { name: "拍下或上傳數學題" }),
+  ).toBeVisible();
+});
+
 Then("畫面顯示手機上傳 QR 碼", async ({ page }) => {
   const world = getWorld(page);
   await expect(world.desktop.getByTestId("phone-upload-qr")).toBeVisible();
@@ -134,12 +167,26 @@ Then("畫面顯示這個工作階段 10 分鐘內有效", async ({ page }) => {
   await expect(world.desktop.getByText("10 分鐘內有效")).toBeVisible();
 });
 
-Then("手機上傳頁可以開啟相機或從相簿選圖", async ({ page }) => {
+Then("畫面顯示 {string} 按鈕", async ({ page }, label: string) => {
   const world = getWorld(page);
-  const input = world.phone.getByTestId("phone-photo-input");
+  await expect(world.desktop.getByRole("button", { name: label })).toBeVisible();
+});
+
+Then("手機上傳頁可以開啟相機", async ({ page }) => {
+  const world = getWorld(page);
+  const input = world.phone.getByTestId("phone-camera-input");
   await expect(input).toBeVisible();
   await expect(input).toHaveAttribute("accept", /image\/\*/);
   await expect(input).toHaveAttribute("capture", "environment");
+  await expect(input).not.toHaveAttribute("multiple", "");
+});
+
+Then("手機上傳頁可以從相簿一次選擇多張照片", async ({ page }) => {
+  const world = getWorld(page);
+  const input = world.phone.getByTestId("phone-album-input");
+  await expect(input).toBeVisible();
+  await expect(input).toHaveAttribute("accept", /image\/\*/);
+  await expect(input).toHaveAttribute("multiple", "");
 });
 
 Then("手機畫面顯示 {string}", async ({ page }, text: string) => {
@@ -147,11 +194,15 @@ Then("手機畫面顯示 {string}", async ({ page }, text: string) => {
   await expect(world.phone.getByText(text)).toBeVisible();
 });
 
-Then("電腦在幾秒內自動出現這張照片", async ({ page }) => {
+Then("電腦尚未出現收到的照片", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.desktop.getByTestId("phone-received-photo-1")).toBeVisible({
-    timeout: 8_000,
-  });
+  await world.desktop.waitForTimeout(3_000);
+  await expect(world.desktop.getByTestId("phone-received-photo-1")).toHaveCount(0);
+});
+
+Then("電腦顯示這張收到的照片", async ({ page }) => {
+  const world = getWorld(page);
+  await expect(world.desktop.getByTestId("phone-received-photo-1")).toBeVisible();
 });
 
 Then("電腦進入框選這一題流程", async ({ page }) => {
@@ -163,11 +214,23 @@ Then("電腦進入框選這一題流程", async ({ page }) => {
 
 Then("電腦依序顯示 2 張收到的照片", async ({ page }) => {
   const world = getWorld(page);
-  await expect(world.desktop.getByTestId("phone-received-photo-1")).toBeVisible({
-    timeout: 8_000,
-  });
-  await expect(world.desktop.getByTestId("phone-received-photo-2")).toBeVisible({
-    timeout: 8_000,
+  await expectReceivedPhotoCount(world, 2);
+});
+
+Then("電腦依序顯示 3 張收到的照片", async ({ page }) => {
+  const world = getWorld(page);
+  await expectReceivedPhotoCount(world, 3);
+});
+
+Then("{string} 按鈕暫時無法再按", async ({ page }, label: string) => {
+  const world = getWorld(page);
+  await expect(world.desktop.getByRole("button", { name: label })).toBeDisabled();
+});
+
+Then("2 秒後 {string} 按鈕可以再按", async ({ page }, label: string) => {
+  const world = getWorld(page);
+  await expect(world.desktop.getByRole("button", { name: label })).toBeEnabled({
+    timeout: 4_000,
   });
 });
 
@@ -195,6 +258,11 @@ Then("手機畫面顯示工作階段已過期的繁體中文訊息", async ({ pa
   await expect(world.phone.locator('p[role="alert"]')).toContainText("已過期");
 });
 
+Then("手機畫面顯示電腦已關閉這次上傳的繁體中文訊息", async ({ page }) => {
+  const world = getWorld(page);
+  await expect(world.phone.locator('p[role="alert"]')).toContainText("已關閉");
+});
+
 Then("畫面顯示新的手機上傳 QR 碼", async ({ page }) => {
   const world = getWorld(page);
   await expect(world.desktop.getByTestId("phone-upload-qr")).toBeVisible();
@@ -208,4 +276,14 @@ Then("畫面顯示新的 6 碼短碼", async ({ page }) => {
   await expect(world.desktop.getByTestId("phone-upload-short-code")).toHaveText(
     /^[A-Z0-9]{6}$/,
   );
+});
+
+Then("手機上傳 QR 對話框已關閉", async ({ page }) => {
+  const world = getWorld(page);
+  await expect(world.desktop.getByRole("dialog")).toHaveCount(0);
+});
+
+Then("畫面不會顯示上次未收照片的詢問", async ({ page }) => {
+  const world = getWorld(page);
+  await expect(world.desktop.getByText(/上次還有 \d+ 張照片沒收/)).toHaveCount(0);
 });
