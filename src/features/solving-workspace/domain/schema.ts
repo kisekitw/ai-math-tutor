@@ -15,6 +15,7 @@ import type {
   ParseResult,
   TutorTurn,
 } from "@/features/shared/domain";
+import { MAX_SCRATCHPAD_PAGES } from "./scratchpad";
 
 export { GUIDE_TEXT_REQUIRED_MESSAGE, MODELS_RESPONSE_MESSAGE };
 
@@ -59,7 +60,38 @@ export function parseGuideRequest(raw: unknown): ParseResult<GuideRequest> {
     canvasSnapshotDataUrl = canvas.value.imageDataUrl;
   }
 
-  if (studentText.length === 0 && canvasSnapshotDataUrl === undefined) {
+  const canvasSnapshots = parseCanvasSnapshotDataUrls(raw.canvasSnapshotDataUrls);
+  if (!canvasSnapshots.ok) {
+    return canvasSnapshots;
+  }
+
+  let typedAnswer: string | undefined;
+  if (raw.typedAnswer !== undefined) {
+    if (typeof raw.typedAnswer !== "string") {
+      return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+    }
+    const trimmedAnswer = raw.typedAnswer.trim();
+    if (trimmedAnswer.length > 0) {
+      typedAnswer = trimmedAnswer;
+    }
+  }
+
+  let workPhotoDataUrl: string | undefined;
+  if (raw.workPhotoDataUrl !== undefined) {
+    const workPhoto = parseImageDataUrl(raw.workPhotoDataUrl);
+    if (!workPhoto.ok) {
+      return workPhoto;
+    }
+    workPhotoDataUrl = workPhoto.value.imageDataUrl;
+  }
+
+  if (
+    studentText.length === 0 &&
+    canvasSnapshotDataUrl === undefined &&
+    canvasSnapshots.value.length === 0 &&
+    typedAnswer === undefined &&
+    workPhotoDataUrl === undefined
+  ) {
     return { ok: false, error: GUIDE_TEXT_REQUIRED_MESSAGE };
   }
 
@@ -75,9 +107,44 @@ export function parseGuideRequest(raw: unknown): ParseResult<GuideRequest> {
       turns,
       studentText,
       canvasSnapshotDataUrl,
+      canvasSnapshotDataUrls:
+        canvasSnapshots.value.length > 0 ? canvasSnapshots.value : undefined,
+      typedAnswer,
+      workPhotoDataUrl,
       settings: settings.value,
     },
   };
+}
+
+function parseCanvasSnapshotDataUrls(
+  raw: unknown,
+): ParseResult<string[]> {
+  if (raw === undefined) {
+    return { ok: true, value: [] };
+  }
+  if (!Array.isArray(raw) || raw.length > MAX_SCRATCHPAD_PAGES) {
+    return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
+  }
+
+  const snapshots: string[] = [];
+  for (const item of raw) {
+    const canvas = parseImageDataUrl(item, "image/png");
+    if (!canvas.ok) {
+      return canvas;
+    }
+    snapshots.push(canvas.value.imageDataUrl);
+  }
+  return { ok: true, value: snapshots };
+}
+
+export function listGuideCanvasSnapshots(request: GuideRequest): string[] {
+  if (request.canvasSnapshotDataUrls && request.canvasSnapshotDataUrls.length > 0) {
+    return request.canvasSnapshotDataUrls;
+  }
+  if (request.canvasSnapshotDataUrl) {
+    return [request.canvasSnapshotDataUrl];
+  }
+  return [];
 }
 
 export function parseAvailableModelsResponse(

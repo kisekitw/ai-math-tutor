@@ -1,6 +1,11 @@
 import { describe, expect, test } from "vitest";
 import { parseSocraticGuidance } from "@/features/shared/domain";
-import { parseAvailableModelsResponse, parseGuideRequest } from "./schema";
+import {
+  listGuideCanvasSnapshots,
+  parseAvailableModelsResponse,
+  parseGuideRequest,
+} from "./schema";
+import { MAX_SCRATCHPAD_PAGES } from "./scratchpad";
 
 function pngDataUrl(byteLength: number): string {
   const bytes = Buffer.alloc(byteLength, 1);
@@ -68,6 +73,108 @@ describe("parseGuideRequest", () => {
     expect(result.value.canvasSnapshotDataUrl).toBe(imageDataUrl);
   });
 
+  test("accepts typed answers, work photos, and multiple canvas pages", () => {
+    const imageDataUrl = pngDataUrl(32);
+    const typed = parseGuideRequest({
+      problem: {
+        imageDataUrl,
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "   ",
+      typedAnswer: "  x = 4  ",
+    });
+    expect(typed.ok).toBe(true);
+    if (!typed.ok) {
+      throw new Error("expected typed answer to parse");
+    }
+    expect(typed.value.typedAnswer).toBe("x = 4");
+
+    const photo = parseGuideRequest({
+      problem: {
+        imageDataUrl,
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "",
+      workPhotoDataUrl: imageDataUrl,
+    });
+    expect(photo.ok).toBe(true);
+    if (!photo.ok) {
+      throw new Error("expected work photo to parse");
+    }
+    expect(photo.value.workPhotoDataUrl).toBe(imageDataUrl);
+
+    const pages = parseGuideRequest({
+      problem: {
+        imageDataUrl,
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "",
+      canvasSnapshotDataUrls: [imageDataUrl, imageDataUrl],
+    });
+    expect(pages.ok).toBe(true);
+    if (!pages.ok) {
+      throw new Error("expected canvas pages to parse");
+    }
+    expect(pages.value.canvasSnapshotDataUrls).toEqual([
+      imageDataUrl,
+      imageDataUrl,
+    ]);
+  });
+
+  test("rejects too many canvas pages, a bad work photo, or a non-string typed answer", () => {
+    const imageDataUrl = pngDataUrl(32);
+    const problem = {
+      imageDataUrl,
+      mimeType: "image/png",
+      extractedText: "1+1=?",
+      topic: "加法",
+    };
+    expect(
+      parseGuideRequest({
+        problem,
+        turns: [],
+        studentText: "hi",
+        canvasSnapshotDataUrls: Array.from(
+          { length: MAX_SCRATCHPAD_PAGES + 1 },
+          () => imageDataUrl,
+        ),
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseGuideRequest({
+        problem,
+        turns: [],
+        studentText: "hi",
+        canvasSnapshotDataUrls: "nope",
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseGuideRequest({
+        problem,
+        turns: [],
+        studentText: "",
+        workPhotoDataUrl: "data:image/gif;base64,aaaa",
+      }),
+    ).toEqual({ ok: false, error: "只支援 JPG、PNG 或 WebP 圖片。" });
+    expect(
+      parseGuideRequest({
+        problem,
+        turns: [],
+        studentText: "hi",
+        typedAnswer: 4,
+      }).ok,
+    ).toBe(false);
+  });
+
   test("rejects a broken problem, turn list, or canvas", () => {
     expect(parseGuideRequest(null).ok).toBe(false);
     expect(
@@ -127,6 +234,48 @@ describe("parseGuideRequest", () => {
       }).ok,
     ).toBe(false);
   });
+});
+
+test("listGuideCanvasSnapshots prefers the multi-page list", () => {
+  expect(
+    listGuideCanvasSnapshots({
+      problem: {
+        imageDataUrl: pngDataUrl(8),
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "hi",
+      canvasSnapshotDataUrl: "legacy",
+      canvasSnapshotDataUrls: ["page-1", "page-2"],
+    }),
+  ).toEqual(["page-1", "page-2"]);
+  expect(
+    listGuideCanvasSnapshots({
+      problem: {
+        imageDataUrl: pngDataUrl(8),
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "hi",
+      canvasSnapshotDataUrl: "legacy",
+    }),
+  ).toEqual(["legacy"]);
+  expect(
+    listGuideCanvasSnapshots({
+      problem: {
+        imageDataUrl: pngDataUrl(8),
+        mimeType: "image/png",
+        extractedText: "1+1=?",
+        topic: "加法",
+      },
+      turns: [],
+      studentText: "hi",
+    }),
+  ).toEqual([]);
 });
 
 describe("parseAvailableModelsResponse", () => {

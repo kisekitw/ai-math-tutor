@@ -6,7 +6,8 @@ export const IMAGE_TOO_LARGE_MESSAGE = "圖片不可超過 5MB。";
 export const IMAGE_MIME_MESSAGE = "只支援 JPG、PNG 或 WebP 圖片。";
 export const IMAGE_REQUIRED_MESSAGE = "請上傳數學題圖片。";
 export const IMAGE_INVALID_MESSAGE = "圖片資料格式不正確。";
-export const GUIDE_TEXT_REQUIRED_MESSAGE = "請先寫下算式，或輸入想問老師的話。";
+export const GUIDE_TEXT_REQUIRED_MESSAGE =
+  "請先在計算紙寫下算式、輸入答案，或上傳紙本算式照片。";
 export const GUIDE_PAYLOAD_MESSAGE = "引導請求格式不正確。";
 export const MODEL_RESPONSE_MESSAGE = "家教回覆格式不正確，請再試一次。";
 export const SETTINGS_INVALID_MESSAGE = "AI 設定格式不正確。";

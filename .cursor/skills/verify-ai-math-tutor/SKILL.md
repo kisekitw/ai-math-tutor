@@ -1,6 +1,6 @@
 ---
 name: verify-ai-math-tutor
-description: Drive the AI 數學家教 web app in a browser, crop and import a math problem, write on the canvas, change AI settings, and capture Socratic tutor proof. Use when verifying Slice 1, Slice 2, or Slice 3 tutoring behavior.
+description: Drive the AI 數學家教 web app in a browser, crop and import a math problem, write on the canvas, change AI settings, and capture Socratic tutor proof. Use when verifying Slice 1, Slice 2, Slice 3, or Slice 4A tutoring behavior.
 ---
 
 # Verify AI 數學家教
@@ -38,6 +38,7 @@ Use Playwright against `http://127.0.0.1:3000/`. Prefer roles and accessible nam
 
 ```bash
 npx playwright test e2e/tutor-slice1.spec.ts e2e/tutor-slice2.spec.ts e2e/tutor-journey.spec.ts e2e/usability-gate.spec.ts e2e/pen-color.spec.ts
+npm run test:bdd
 ```
 
 Manual journey:
@@ -59,10 +60,12 @@ Manual journey:
 15. Choose `← 學習中心`. Confirm the saved card shows `試卷` or `作業`.
 16. Import a second problem. Confirm `<` `第 2 / 2 題` `>`. Switch back and confirm the first problem keeps its turns and a clean canvas.
 17. Reload `/`. Confirm `學習中心` still lists the saved problems.
+18. Reopen the problem. Confirm `本題 MM:SS` is visible, add a second scratchpad page with `+`, switch back, and confirm page 1 ink remains.
+19. Choose `全螢幕`. Confirm the canvas fills the viewport and the color, eraser, and page controls stay available. Zoom with Ctrl+wheel, choose `適合畫面`, then `返回`. Confirm the two-column layout returns and the stroke remains. Type an answer in `輸入答案` or attach a `紙本算式` photo, then choose `送出算式給老師`. Confirm a tutor reply. Submit with no ink, answer, or photo and confirm the Traditional Chinese empty-work hint.
 
 ## Evidence
 
-Save screenshots of the cropper on desktop and mobile, the learning center with two saved problems, the mobile problem switcher, the AI settings dialog on desktop and mobile, and the solving view with the inline persona and model switcher plus the guardrail reply. For the real worksheet, save the cropper framing one problem, the `試卷` card, and the expanded cropped problem. Save the Slice 1, Slice 2, and Slice 3 Playwright videos. Proof is the visible tutor reply, outcome badge, cropper, learning center list, persisted settings, opening greeting, and guardrail reply, not a network log alone.
+Save screenshots of the cropper on desktop and mobile, the learning center with two saved problems, the mobile problem switcher, the AI settings dialog on desktop and mobile, and the solving view with the inline persona and model switcher plus the guardrail reply. For Slice 4A, save the multi-page scratchpad with the timer and answer bar, the desktop fullscreen canvas zoomed near 200% with handwriting, the 390×844 fullscreen canvas with `✋ 抓手`, the same mobile page after `適合畫面`, the work-photo preview, and the exported whole-page PNG sent to the tutor. For the real worksheet, save the cropper framing one problem, the `試卷` card, and the expanded cropped problem. Save the Slice 1, Slice 2, and Slice 3 Playwright videos. Proof is the visible tutor reply, outcome badge, cropper, learning center list, persisted settings, opening greeting, guardrail reply, timer, scratchpad pages, and fullscreen handwriting, not a network log alone.
 
 ## Cleanup
 

@@ -126,9 +126,25 @@ export function buildGuideUserPrompt(request: GuideRequest): string {
     })
     .join("\n");
 
-  const canvasNote = request.canvasSnapshotDataUrl
-    ? "學生附上了目前的計算紙截圖。先看截圖再問。"
-    : "這次沒有新的計算紙截圖。";
+  const canvasCount =
+    request.canvasSnapshotDataUrls && request.canvasSnapshotDataUrls.length > 0
+      ? request.canvasSnapshotDataUrls.length
+      : request.canvasSnapshotDataUrl
+        ? 1
+        : 0;
+  const canvasNote =
+    canvasCount > 1
+      ? `學生附上了 ${canvasCount} 頁有筆跡的計算紙截圖。先看截圖再問。`
+      : canvasCount === 1
+        ? "學生附上了目前的計算紙截圖。先看截圖再問。"
+        : "這次沒有新的計算紙截圖。";
+
+  const typedAnswerNote = request.typedAnswer
+    ? `學生輸入的答案：${request.typedAnswer}`
+    : "";
+  const workPhotoNote = request.workPhotoDataUrl
+    ? "學生附上了紙本算式照片。先看照片再問。"
+    : "";
 
   const closing = studentGaveUp(request.studentText)
     ? "你明確表示這題不想做了。請給出完整逐步解答與最終答案，並把 suggestedOutcome 設成 conceptStuck。"
@@ -140,9 +156,13 @@ export function buildGuideUserPrompt(request: GuideRequest): string {
     `年級：${gradeLabel((request.settings ?? DEFAULT_TUTOR_SETTINGS).grade)}`,
     history.length > 0 ? `先前對話：\n${history}` : "先前對話：尚無",
     `學生這次說：${request.studentText || "學生送出了計算紙，沒有另外打字。"}`,
+    typedAnswerNote,
     canvasNote,
+    workPhotoNote,
     closing,
-  ].join("\n\n");
+  ]
+    .filter((part) => part.length > 0)
+    .join("\n\n");
 }
 
 export function formatTutorTurnText(guidance: {

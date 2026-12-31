@@ -55,6 +55,8 @@ export function parseSavedProblemSession(
     return { ok: false, error: GUIDE_PAYLOAD_MESSAGE };
   }
 
+  const elapsedSeconds = parseElapsedSeconds(raw.elapsedSeconds);
+
   return {
     ok: true,
     value: {
@@ -65,8 +67,16 @@ export function parseSavedProblemSession(
       outcome: raw.outcome,
       createdAt: raw.createdAt,
       updatedAt: raw.updatedAt,
+      elapsedSeconds,
     },
   };
+}
+
+function parseElapsedSeconds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return 0;
+  }
+  return Math.floor(value);
 }
 
 export function parseSavedProblemSessions(
