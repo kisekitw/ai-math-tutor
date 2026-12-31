@@ -89,11 +89,11 @@ Write the behavioral spec before the implementation.
 
 1. Run Example Mapping for the slice. Capture Rules, Concrete Examples, and Open Questions. Do not start coding while an Open Question still changes the examples.
 2. Commit `features/<slice>.feature` first. That commit is the immutable spec commit. Record its SHA as `SPEC_SHA`.
-3. Commit step definitions next. That commit is the STEPS commit. Record its SHA as `STEPS_SHA`. The diff `SPEC_SHA..STEPS_SHA` may change only `e2e/steps/**` and `e2e/support/**`. On `STEPS_SHA`, `npm run test:bdd` must fail because the new scenarios are unimplemented. Missing step definitions, a compile error, or a config crash do not count as red.
+3. Commit step definitions next. That commit is the STEPS commit. Record its SHA as `STEPS_SHA`. The diff `SPEC_SHA..STEPS_SHA` may change only `e2e/steps/**` and `e2e/support/**`. A rename counts as a change to both the old path and the new path. On `STEPS_SHA`, `npm run test:bdd` must fail because the new scenarios are unimplemented. Missing step definitions, a compile error, a config crash, a webServer failure, or a timeout-only run do not count as red.
 4. After the spec commit, implementation agents must never edit `features/**/*.feature`. Change steps, app code, or tests instead. If the examples themselves are wrong, stop and make a new spec commit on purpose.
 5. Implement the slice until `npm run test:bdd` is green. Then land any remaining fix commits.
 6. Run `npm run test:bdd` with unit tests (`npm test`), mutation tests (`npm run test:mutation`), and Playwright e2e (`npm run test:e2e`).
-7. Independent reviewers run both `npm run verify:spec-lock -- <SPEC_SHA>` and `npm run verify:red-steps -- <SPEC_SHA> <STEPS_SHA>`. Spec-lock diffs `features/` from `SPEC_SHA` to `HEAD` and fails if any `.feature` file changed. Red-steps checks out `STEPS_SHA` in a temporary worktree, asserts that commit only adds step or BDD support files, runs the BDD suite, and exits 0 only when the new scenarios fail as assertions.
+7. Independent reviewers run both `npm run verify:spec-lock -- <SPEC_SHA>` and `npm run verify:red-steps -- <SPEC_SHA> <STEPS_SHA>`. Spec-lock diffs `features/` from `SPEC_SHA` to `HEAD` and fails if any `.feature` file changed. Red-steps checks out `STEPS_SHA` in a temporary worktree, asserts that the `SPEC_SHA..STEPS_SHA` diff only changes `e2e/steps/**` and `e2e/support/**`, runs the BDD suite, and exits 0 only when at least one scenario from the `.feature` files changed in `SPEC_SHA` fails as an assertion. Other new scenarios may pass or time out. A timeout-only run is not red.
 
 ## Anti-rules
 

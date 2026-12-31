@@ -105,7 +105,18 @@ function specErrorText(spec) {
   return chunks.join("\n");
 }
 
+function specResults(spec) {
+  return (spec.tests ?? []).flatMap((test) => test.results ?? []);
+}
+
+function specTimedOut(spec) {
+  return specResults(spec).some((result) => result.status === "timedOut");
+}
+
 function specFailed(spec) {
+  if (specTimedOut(spec)) {
+    return false;
+  }
   if (spec.ok === false) {
     return true;
   }
@@ -177,8 +188,11 @@ export function classifyPlaywrightReport({
     };
   }
 
+  const timedOutSpecs = specs.filter(specTimedOut);
   const failedSpecs = specs.filter(specFailed);
-  const crashedSpecs = failedSpecs.filter((spec) => CRASH_ERROR.test(specErrorText(spec)));
+  const crashedSpecs = [...failedSpecs, ...timedOutSpecs].filter((spec) =>
+    CRASH_ERROR.test(specErrorText(spec)),
+  );
   if (crashedSpecs.length > 0) {
     return {
       kind: "crash",
@@ -187,7 +201,7 @@ export function classifyPlaywrightReport({
     };
   }
 
-  if (failedSpecs.length === 0) {
+  if (failedSpecs.length === 0 && timedOutSpecs.length === 0) {
     if (playwrightStatus === 0) {
       return {
         kind: "green",
@@ -210,11 +224,21 @@ export function classifyPlaywrightReport({
     };
   }
 
-  const failedSpecScenarios = failedSpecs.filter(
-    (spec) =>
-      specBelongsToFeatureFiles(spec, specFeatureFiles) ||
-      specMatchesScenarioTitle(spec.title ?? "", scenarioTitles),
-  );
+  const belongsToSpecCommit = (spec) =>
+    specBelongsToFeatureFiles(spec, specFeatureFiles) ||
+    specMatchesScenarioTitle(spec.title ?? "", scenarioTitles);
+
+  const failedSpecScenarios = failedSpecs.filter(belongsToSpecCommit);
+  const timedOutSpecScenarios = timedOutSpecs.filter(belongsToSpecCommit);
+
+  if (failedSpecScenarios.length === 0 && timedOutSpecScenarios.length > 0) {
+    return {
+      kind: "timeout",
+      ok: false,
+      reason:
+        "BDD timed out on the spec commit scenarios. A timeout is not a red assertion failure.",
+    };
+  }
 
   if (failedSpecScenarios.length === 0) {
     return {

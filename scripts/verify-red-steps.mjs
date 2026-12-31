@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,10 +61,15 @@ if (ancestor.status !== 0) {
   process.exit(1);
 }
 
-const stepsDiff = git(["diff", "--name-only", `${specCommit}..${stepsCommit}`]);
+const stepsDiff = git([
+  "diff",
+  "--name-only",
+  "--no-renames",
+  `${specCommit}..${stepsCommit}`,
+]);
 if (stepsDiff.status !== 0) {
   console.error(
-    `Red-steps failed: git diff --name-only ${specCommit}..${stepsCommit} did not run.\n${stepsDiff.stderr.trim()}`,
+    `Red-steps failed: git diff --name-only --no-renames ${specCommit}..${stepsCommit} did not run.\n${stepsDiff.stderr.trim()}`,
   );
   process.exit(1);
 }
@@ -86,6 +91,7 @@ const specFilesDiff = git([
   "diff-tree",
   "--no-commit-id",
   "--name-only",
+  "--no-renames",
   "-r",
   specCommit,
   "--",
@@ -130,13 +136,72 @@ const scratchDir = mkdtempSync(join(tmpdir(), "red-steps-"));
 const worktreeDir = join(scratchDir, "tree");
 const jsonReportPath = join(scratchDir, "bdd-report.json");
 let worktreeAdded = false;
+let cleaned = false;
+const activeChildren = new Set();
+
+function run(command, args, options = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, {
+      cwd: options.cwd,
+      env: options.env ?? process.env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    activeChildren.add(child);
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const settle = (result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      activeChildren.delete(child);
+      resolve(result);
+    };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      settle({ status: 1, stdout, stderr: `${stderr}${error.message}` });
+    });
+    child.on("close", (status) => {
+      settle({ status: status ?? 1, stdout, stderr });
+    });
+  });
+}
+
+function killWorktreeProcesses() {
+  for (const child of activeChildren) {
+    child.kill("SIGTERM");
+  }
+  spawnSync("pkill", ["-f", worktreeDir], { encoding: "utf8" });
+}
 
 function cleanup() {
+  if (cleaned) {
+    return;
+  }
+  cleaned = true;
   if (worktreeAdded) {
+    killWorktreeProcesses();
     git(["worktree", "remove", "--force", worktreeDir], { cwd: repoRoot });
+    git(["worktree", "prune"], { cwd: repoRoot });
   }
   rmSync(scratchDir, { recursive: true, force: true });
 }
+
+function exitAfterSignal(code) {
+  cleanup();
+  process.exit(code);
+}
+
+process.on("SIGINT", () => exitAfterSignal(130));
+process.on("SIGTERM", () => exitAfterSignal(143));
 
 try {
   const added = git(["worktree", "add", "--detach", worktreeDir, stepsCommit], {
@@ -148,11 +213,11 @@ try {
     );
   } else {
     worktreeAdded = true;
-    const copiedModules = spawnSync(
-      "cp",
-      ["-a", nodeModules, join(worktreeDir, "node_modules")],
-      { encoding: "utf8" },
-    );
+    const copiedModules = await run("cp", [
+      "-a",
+      nodeModules,
+      join(worktreeDir, "node_modules"),
+    ]);
     if (copiedModules.status !== 0) {
       fail(
         `Red-steps failed: could not copy node_modules into the steps worktree.\n${copiedModules.stderr.trim()}`,
@@ -160,9 +225,8 @@ try {
     } else {
       const bddgenBin = join(worktreeDir, "node_modules", ".bin", "bddgen");
       const playwrightBin = join(worktreeDir, "node_modules", ".bin", "playwright");
-      const bddgen = spawnSync(bddgenBin, ["-c", "playwright.bdd.config.ts"], {
+      const bddgen = await run(bddgenBin, ["-c", "playwright.bdd.config.ts"], {
         cwd: worktreeDir,
-        encoding: "utf8",
         env: process.env,
       });
       const bddgenOutput = `${bddgen.stdout ?? ""}\n${bddgen.stderr ?? ""}`;
@@ -170,7 +234,7 @@ try {
         const classified = classifyBddgenFailure(bddgenOutput);
         fail(`Red-steps failed: ${classified.reason}\n${bddgenOutput.trim()}`);
       } else {
-        const playwright = spawnSync(
+        const playwright = await run(
           playwrightBin,
           [
             "test",
@@ -181,7 +245,6 @@ try {
           ],
           {
             cwd: worktreeDir,
-            encoding: "utf8",
             env: {
               ...process.env,
               PLAYWRIGHT_JSON_OUTPUT_FILE: jsonReportPath,

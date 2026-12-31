@@ -40,6 +40,24 @@ function passedSpec({ title, file }) {
   };
 }
 
+function timedOutSpec({
+  title,
+  file,
+  message = "Test timeout of 30000ms exceeded.",
+}) {
+  return {
+    title,
+    file,
+    ok: false,
+    tests: [
+      {
+        status: "unexpected",
+        results: [{ status: "timedOut", error: { message }, errors: [{ message }] }],
+      },
+    ],
+  };
+}
+
 function reportWith(specs, extras = {}) {
   return JSON.stringify({
     errors: extras.errors ?? [],
@@ -266,6 +284,44 @@ describe("classifyPlaywrightReport", () => {
       scenarioTitles,
     });
     expect(result).toMatchObject({ kind: "crash", ok: false });
+  });
+
+  test("rejects a timeout-only failure as not red", () => {
+    const result = classifyPlaywrightReport({
+      playwrightStatus: 1,
+      reportText: reportWith([
+        timedOutSpec({
+          title: "新步驟必須先紅燈",
+          file: ".features-gen/features/probe.feature.spec.js",
+        }),
+      ]),
+      specFeatureFiles,
+      scenarioTitles,
+    });
+    expect(result).toMatchObject({ kind: "timeout", ok: false });
+  });
+
+  test("accepts an assertion failure even when another spec scenario times out", () => {
+    const result = classifyPlaywrightReport({
+      playwrightStatus: 1,
+      reportText: reportWith([
+        failedSpec({
+          title: "新步驟必須先紅燈",
+          file: ".features-gen/features/probe.feature.spec.js",
+        }),
+        timedOutSpec({
+          title: "第二個新場景",
+          file: ".features-gen/features/probe.feature.spec.js",
+        }),
+      ]),
+      specFeatureFiles,
+      scenarioTitles: ["新步驟必須先紅燈", "第二個新場景"],
+    });
+    expect(result).toMatchObject({
+      kind: "red",
+      ok: true,
+      failedTitles: ["新步驟必須先紅燈"],
+    });
   });
 
   test("rejects failures that did not come from the spec commit scenarios", () => {
