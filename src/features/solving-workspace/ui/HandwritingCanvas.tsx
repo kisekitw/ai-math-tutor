@@ -61,7 +61,18 @@ const DEFAULT_PEN_COLOR: PenColor = "#262320";
 const PAPER_COLOR = "#fffdf9";
 const DOT_COLOR = "#ddd3c2";
 const DOT_SPACING = 20;
+const DOT_RADIUS = 1.1;
+const PEN_WIDTH = 2.4;
+const ERASER_WIDTH = 18;
 const GROUND_COLOR = "#f3eee4";
+const BINDING_COLOR = "#cbbba3";
+const MARGIN_COLOR = "#e0b4a8";
+const BINDING_X = 16;
+const BINDING_START_Y = 20;
+const BINDING_GAP = 26;
+const BINDING_OUTER_RADIUS = 5.6;
+const BINDING_INNER_RADIUS = 3.4;
+const MARGIN_X = 36;
 
 const PEN_SWATCHES: { color: PenColor; label: string }[] = [
   { color: "#262320", label: "黑色筆" },
@@ -566,7 +577,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle>(
             />
           </div>
         </div>
-        <div className="paper-dots notebook-pad relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
+        <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border)]">
           <canvas
             ref={canvasRef}
             className="block h-full w-full touch-none"
@@ -689,9 +700,11 @@ function redrawViewport(
     SHEET_WIDTH * viewport.scale,
     SHEET_HEIGHT * viewport.scale,
   );
+  drawSheetChrome(context, viewport);
   context.fillStyle = DOT_COLOR;
   const startX = Math.max(0, Math.floor((-viewport.offsetX) / viewport.scale / DOT_SPACING) * DOT_SPACING);
   const startY = Math.max(0, Math.floor((-viewport.offsetY) / viewport.scale / DOT_SPACING) * DOT_SPACING);
+  const dotRadius = Math.max(DOT_RADIUS, DOT_RADIUS * viewport.scale);
   for (let x = startX; x < SHEET_WIDTH; x += DOT_SPACING) {
     for (let y = startY; y < SHEET_HEIGHT; y += DOT_SPACING) {
       const screenX = x * viewport.scale + viewport.offsetX;
@@ -700,7 +713,7 @@ function redrawViewport(
         continue;
       }
       context.beginPath();
-      context.arc(screenX, screenY, 1.1, 0, Math.PI * 2);
+      context.arc(screenX, screenY, dotRadius, 0, Math.PI * 2);
       context.fill();
     }
   }
@@ -724,10 +737,10 @@ function drawStroke(
   context.globalCompositeOperation = "source-over";
   if (stroke.tool === "eraser") {
     context.strokeStyle = PAPER_COLOR;
-    context.lineWidth = 18;
+    context.lineWidth = Math.max(ERASER_WIDTH, ERASER_WIDTH * viewport.scale);
   } else {
     context.strokeStyle = stroke.color;
-    context.lineWidth = 2.4;
+    context.lineWidth = Math.max(PEN_WIDTH, PEN_WIDTH * viewport.scale);
   }
   context.beginPath();
   const first = stroke.points[0];
@@ -762,11 +775,12 @@ function exportSheetPng(strokes: Stroke[]): string {
   const viewport: Viewport = { scale: 1, offsetX: 0, offsetY: 0 };
   context.fillStyle = PAPER_COLOR;
   context.fillRect(0, 0, SHEET_WIDTH, SHEET_HEIGHT);
+  drawSheetChrome(context, viewport);
   context.fillStyle = DOT_COLOR;
-  for (let x = 10; x < SHEET_WIDTH; x += DOT_SPACING) {
-    for (let y = 10; y < SHEET_HEIGHT; y += DOT_SPACING) {
+  for (let x = 0; x < SHEET_WIDTH; x += DOT_SPACING) {
+    for (let y = 0; y < SHEET_HEIGHT; y += DOT_SPACING) {
       context.beginPath();
-      context.arc(x, y, 1.1, 0, Math.PI * 2);
+      context.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
       context.fill();
     }
   }
@@ -774,6 +788,45 @@ function exportSheetPng(strokes: Stroke[]): string {
     drawStroke(context, stroke, viewport);
   }
   return canvas.toDataURL("image/png");
+}
+
+function drawSheetChrome(
+  context: CanvasRenderingContext2D,
+  viewport: Viewport,
+) {
+  const scale = viewport.scale;
+  context.save();
+  context.strokeStyle = MARGIN_COLOR;
+  context.lineWidth = Math.max(1, scale);
+  context.setLineDash([4 * scale, 4 * scale]);
+  context.beginPath();
+  context.moveTo(
+    MARGIN_X * scale + viewport.offsetX,
+    viewport.offsetY,
+  );
+  context.lineTo(
+    MARGIN_X * scale + viewport.offsetX,
+    SHEET_HEIGHT * scale + viewport.offsetY,
+  );
+  context.stroke();
+  context.setLineDash([]);
+  for (
+    let y = BINDING_START_Y;
+    y < SHEET_HEIGHT - BINDING_START_Y;
+    y += BINDING_GAP
+  ) {
+    const screenX = BINDING_X * scale + viewport.offsetX;
+    const screenY = y * scale + viewport.offsetY;
+    context.beginPath();
+    context.fillStyle = BINDING_COLOR;
+    context.arc(screenX, screenY, BINDING_OUTER_RADIUS * scale, 0, Math.PI * 2);
+    context.fill();
+    context.beginPath();
+    context.fillStyle = PAPER_COLOR;
+    context.arc(screenX, screenY, BINDING_INNER_RADIUS * scale, 0, Math.PI * 2);
+    context.fill();
+  }
+  context.restore();
 }
 
 function isOnSheet(point: Point): boolean {
