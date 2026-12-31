@@ -27,6 +27,7 @@ export type PhoneUploadSession = {
 
 const SESSION_TOKEN_PATTERN = /^[a-f0-9]{64}$/;
 const SHORT_CODE_PATTERN = /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$/;
+const PHOTO_ID_PATTERN = /^[a-f0-9]{16}$/;
 
 export function isSessionToken(value: string): value is SessionToken {
   return SESSION_TOKEN_PATTERN.test(value);
@@ -34,6 +35,18 @@ export function isSessionToken(value: string): value is SessionToken {
 
 export function isShortCode(value: string): value is ShortCode {
   return SHORT_CODE_PATTERN.test(value);
+}
+
+export function isPhotoId(value: string): boolean {
+  return PHOTO_ID_PATTERN.test(value);
+}
+
+export function parsePhotoId(raw: unknown): string | null {
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const photoId = raw.trim().toLowerCase();
+  return isPhotoId(photoId) ? photoId : null;
 }
 
 export function parseSessionToken(raw: unknown): SessionToken | null {

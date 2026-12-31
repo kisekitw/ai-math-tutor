@@ -6,6 +6,7 @@ import {
   SHORT_CODE_NOT_FOUND_MESSAGE,
   canAcceptPhoto,
   isPhotoExpired,
+  parsePhotoId,
   parseSessionToken,
   parseShortCode,
   phoneUploadStatus,
@@ -13,7 +14,11 @@ import {
   type PhoneUploadSession,
   type PhoneUploadStatus,
 } from "../domain/session";
-import { parsePhoneUploadFile } from "../domain/upload";
+import {
+  PHONE_UPLOAD_MIME_MESSAGE,
+  detectImageMimeType,
+  parsePhoneUploadFile,
+} from "../domain/upload";
 import { createPhotoId, createSessionToken, createShortCode } from "./ids";
 import type { PhotoRelayStore } from "./photo-relay-store";
 
@@ -32,6 +37,9 @@ export type CreatedSession = {
 export type DeliveredPhoto = {
   id: string;
   mimeType: ImageMimeType;
+};
+
+export type DeliveredPhotoBytes = DeliveredPhoto & {
   imageDataUrl: string;
 };
 
@@ -146,6 +154,10 @@ export async function submitPhoneUploadPhoto(
   if (!parsedFile.ok) {
     return { ok: false, error: parsedFile.error, status: 400 };
   }
+  const detectedMimeType = detectImageMimeType(file.bytes);
+  if (!detectedMimeType || detectedMimeType !== parsedFile.value.mimeType) {
+    return { ok: false, error: PHONE_UPLOAD_MIME_MESSAGE, status: 400 };
+  }
 
   const token = parseSessionToken(rawToken);
   if (!token) {
@@ -169,7 +181,7 @@ export async function submitPhoneUploadPhoto(
 
   await store.addPhoto(token, {
     id: createPhotoId(clock.randomBytes),
-    mimeType: parsedFile.value.mimeType,
+    mimeType: detectedMimeType,
     bytes: file.bytes,
     uploadedAtMs: nowMs,
     sequence: session.photoCount + 1,
@@ -198,8 +210,7 @@ export async function pollPhoneUploadPhotos(
     return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
   }
 
-  await store.cleanupExpired(nowMs);
-  const photos = await store.listPhotos(token);
+  const photos = await store.listPhotoMetas(token);
   const delivered: DeliveredPhoto[] = [];
   for (const photo of photos) {
     if (isPhotoExpired(photo.uploadedAtMs, nowMs)) {
@@ -209,11 +220,7 @@ export async function pollPhoneUploadPhotos(
     delivered.push({
       id: photo.id,
       mimeType: photo.mimeType,
-      imageDataUrl: bytesToDataUrl(photo.mimeType, photo.bytes),
     });
-    if (!photo.delivered) {
-      await store.markPhotoDelivered(token, photo.id);
-    }
   }
 
   const status = phoneUploadStatus(session, nowMs);
@@ -228,6 +235,52 @@ export async function pollPhoneUploadPhotos(
     ok: true,
     status: status === "waiting" && delivered.length > 0 ? "received" : status,
     photos: delivered,
+  };
+}
+
+export async function readPhoneUploadPhoto(
+  store: PhotoRelayStore,
+  rawToken: unknown,
+  rawPhotoId: unknown,
+  nowMs: number,
+): Promise<
+  | { ok: true; photo: DeliveredPhotoBytes }
+  | { ok: false; error: string; status: number }
+> {
+  const token = parseSessionToken(rawToken);
+  const photoId = parsePhotoId(rawPhotoId);
+  if (!token || !photoId) {
+    return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
+  }
+  const session = await store.getSession(token);
+  if (!session) {
+    return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
+  }
+  const status = phoneUploadStatus(session, nowMs);
+  if (status === "expired") {
+    return { ok: false, error: SESSION_EXPIRED_MESSAGE, status: 410 };
+  }
+  if (status === "closed") {
+    return { ok: false, error: SESSION_CLOSED_MESSAGE, status: 410 };
+  }
+
+  const photo = await store.getPhoto(token, photoId);
+  if (!photo || isPhotoExpired(photo.uploadedAtMs, nowMs)) {
+    if (photo) {
+      await store.deletePhoto(token, photo.id);
+    }
+    return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
+  }
+  if (!photo.delivered) {
+    await store.markPhotoDelivered(token, photo.id);
+  }
+  return {
+    ok: true,
+    photo: {
+      id: photo.id,
+      mimeType: photo.mimeType,
+      imageDataUrl: bytesToDataUrl(photo.mimeType, photo.bytes),
+    },
   };
 }
 

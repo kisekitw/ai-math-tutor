@@ -4,6 +4,7 @@ export {
   expirePhoneUploadSessionForTest,
   lookupPhoneUploadShortCode,
   pollPhoneUploadPhotos,
+  readPhoneUploadPhoto,
   readPhoneUploadSession,
   submitPhoneUploadPhoto,
 } from "./application/relay";

@@ -67,6 +67,21 @@ export function createMemoryPhotoRelayStore(): PhotoRelayStore {
     async listPhotos(token) {
       return [...(state().photos.get(token) ?? [])];
     },
+    async listPhotoMetas(token) {
+      return (state().photos.get(token) ?? []).map((photo) => ({
+        id: photo.id,
+        mimeType: photo.mimeType,
+        uploadedAtMs: photo.uploadedAtMs,
+        sequence: photo.sequence,
+        delivered: photo.delivered,
+      }));
+    },
+    async getPhoto(token, photoId) {
+      return (
+        (state().photos.get(token) ?? []).find((photo) => photo.id === photoId) ??
+        null
+      );
+    },
     async markPhotoDelivered(token, photoId) {
       const photos = state().photos.get(token) ?? [];
       state().photos.set(

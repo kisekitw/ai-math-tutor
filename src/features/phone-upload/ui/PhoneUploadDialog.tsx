@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { ImageMimeType } from "@/features/shared/domain";
+import { prepareReceivedPhonePhoto } from "./prepare-phone-photo";
 
 export type ReceivedPhonePhoto = {
   id: string;
@@ -28,7 +29,9 @@ function isCreatedSession(value: unknown): value is CreatedSessionResponse {
   );
 }
 
-function isReceivedPhoto(value: unknown): value is ReceivedPhonePhoto {
+function isPhotoMeta(
+  value: unknown,
+): value is { id: string; mimeType: ImageMimeType } {
   if (typeof value !== "object" || value === null) {
     return false;
   }
@@ -37,9 +40,15 @@ function isReceivedPhoto(value: unknown): value is ReceivedPhonePhoto {
     typeof record.id === "string" &&
     (record.mimeType === "image/png" ||
       record.mimeType === "image/jpeg" ||
-      record.mimeType === "image/webp") &&
-    typeof record.imageDataUrl === "string"
+      record.mimeType === "image/webp")
   );
+}
+
+function isReceivedPhoto(value: unknown): value is ReceivedPhonePhoto {
+  if (!isPhotoMeta(value)) {
+    return false;
+  }
+  return typeof (value as { imageDataUrl?: unknown }).imageDataUrl === "string";
 }
 
 export function PhoneUploadDialog({
@@ -54,6 +63,7 @@ export function PhoneUploadDialog({
   const [photos, setPhotos] = useState<ReceivedPhonePhoto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  const loadedPhotoIds = useRef(new Set<string>());
 
   async function startSession(previousToken?: string) {
     if (previousToken) {
@@ -76,6 +86,7 @@ export function PhoneUploadDialog({
     setError(null);
     setExpired(false);
     setPhotos([]);
+    loadedPhotoIds.current = new Set();
     setSession(payload);
     setQrSvg(svg);
   }
@@ -101,6 +112,7 @@ export function PhoneUploadDialog({
         if (cancelled) {
           return;
         }
+        loadedPhotoIds.current = new Set();
         setSession(payload);
         setQrSvg(svg);
       })
@@ -140,15 +152,31 @@ export function PhoneUploadDialog({
           if (!Array.isArray(photosValue)) {
             return;
           }
-          const nextPhotos = photosValue.filter(isReceivedPhoto);
-          if (nextPhotos.length === 0) {
+          const metas = photosValue.filter(
+            (photo) => isPhotoMeta(photo) && !loadedPhotoIds.current.has(photo.id),
+          );
+          if (metas.length === 0) {
+            return;
+          }
+          const loaded: ReceivedPhonePhoto[] = [];
+          for (const meta of metas) {
+            const photoResponse = await fetch(
+              `/api/phone-upload/sessions/${token}/photos/${meta.id}`,
+            );
+            const photoPayload: unknown = await photoResponse.json();
+            if (photoResponse.ok && isReceivedPhoto(photoPayload)) {
+              loadedPhotoIds.current.add(photoPayload.id);
+              loaded.push(photoPayload);
+            }
+          }
+          if (loaded.length === 0) {
             return;
           }
           setPhotos((current) => {
             const seen = new Set(current.map((photo) => photo.id));
             return [
               ...current,
-              ...nextPhotos.filter((photo) => !seen.has(photo.id)),
+              ...loaded.filter((photo) => !seen.has(photo.id)),
             ];
           });
         })
@@ -156,7 +184,7 @@ export function PhoneUploadDialog({
         .finally(() => {
           inFlight = false;
         });
-    }, 1000);
+    }, 2000);
     return () => {
       window.clearInterval(timerId);
     };
@@ -177,7 +205,8 @@ export function PhoneUploadDialog({
         method: "POST",
       }).catch(() => undefined);
     }
-    onPickPhoto(photo);
+    const prepared = await prepareReceivedPhonePhoto(photo);
+    onPickPhoto({ ...photo, ...prepared });
   }
 
   const uploadUrl = session

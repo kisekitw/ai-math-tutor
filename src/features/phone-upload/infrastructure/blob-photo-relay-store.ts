@@ -3,6 +3,7 @@ import { isImageMimeType } from "@/features/shared/domain";
 import type { ImageMimeType } from "@/features/shared/domain";
 import {
   isPhotoExpired,
+  isPhotoId,
   parseSessionToken,
   parseShortCode,
   type PhoneUploadSession,
@@ -12,12 +13,21 @@ import {
 import type {
   PhotoRelayStore,
   StoredPhoto,
+  StoredPhotoMeta,
 } from "../application/photo-relay-store";
 
 const PREFIX = "phone-upload";
 const SESSION_PREFIX = `${PREFIX}/sessions`;
 const CODE_PREFIX = `${PREFIX}/codes`;
 const PHOTO_PREFIX = `${PREFIX}/photos`;
+
+type PhotoMeta = {
+  id: string;
+  mimeType: ImageMimeType;
+  uploadedAtMs: number;
+  sequence: number;
+  delivered: boolean;
+};
 
 type SessionRecord = {
   token: string;
@@ -26,14 +36,7 @@ type SessionRecord = {
   expiresAtMs: number;
   closed: boolean;
   photoCount: number;
-};
-
-type PhotoMeta = {
-  id: string;
-  mimeType: ImageMimeType;
-  uploadedAtMs: number;
-  sequence: number;
-  delivered: boolean;
+  photos: PhotoMeta[];
 };
 
 function blobOptions() {
@@ -51,10 +54,6 @@ function codePath(shortCode: ShortCode) {
 
 function photoPath(token: SessionToken, photoId: string) {
   return `${PHOTO_PREFIX}/${token}/${photoId}`;
-}
-
-function photoMetaPath(token: SessionToken, photoId: string) {
-  return `${PHOTO_PREFIX}/${token}/${photoId}.json`;
 }
 
 async function readJson(pathname: string): Promise<unknown> {
@@ -85,6 +84,44 @@ async function writeJson(pathname: string, value: unknown) {
   });
 }
 
+function parsePhotoMeta(raw: unknown): PhotoMeta | null {
+  if (typeof raw !== "object" || raw === null) {
+    return null;
+  }
+  const meta = raw as PhotoMeta;
+  if (
+    typeof meta.id !== "string" ||
+    !isPhotoId(meta.id) ||
+    !isImageMimeType(meta.mimeType) ||
+    typeof meta.uploadedAtMs !== "number" ||
+    typeof meta.sequence !== "number" ||
+    typeof meta.delivered !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    id: meta.id,
+    mimeType: meta.mimeType,
+    uploadedAtMs: meta.uploadedAtMs,
+    sequence: meta.sequence,
+    delivered: meta.delivered,
+  };
+}
+
+function parsePhotoIndex(raw: unknown): PhotoMeta[] {
+  if (typeof raw !== "object" || raw === null || !("photos" in raw)) {
+    return [];
+  }
+  const photos = (raw as { photos: unknown }).photos;
+  if (!Array.isArray(photos)) {
+    return [];
+  }
+  return photos
+    .map(parsePhotoMeta)
+    .filter((photo): photo is PhotoMeta => photo !== null)
+    .sort((left, right) => left.sequence - right.sequence);
+}
+
 function parseSessionRecord(raw: unknown): PhoneUploadSession | null {
   if (typeof raw !== "object" || raw === null) {
     return null;
@@ -112,6 +149,21 @@ function parseSessionRecord(raw: unknown): PhoneUploadSession | null {
   };
 }
 
+async function readSessionRecord(
+  token: SessionToken,
+): Promise<SessionRecord | null> {
+  const raw = await readJson(sessionPath(token));
+  const session = parseSessionRecord(raw);
+  if (!session) {
+    return null;
+  }
+  return { ...session, photos: parsePhotoIndex(raw) };
+}
+
+async function writeSessionRecord(record: SessionRecord) {
+  await writeJson(sessionPath(record.token as SessionToken), record);
+}
+
 async function listAll(prefix: string) {
   const blobs = [];
   let cursor: string | undefined;
@@ -127,24 +179,10 @@ async function listAll(prefix: string) {
   return blobs;
 }
 
-async function readPhoto(
+async function readPhotoBytes(
   token: SessionToken,
   photoId: string,
-): Promise<StoredPhoto | null> {
-  const metaRaw = await readJson(photoMetaPath(token, photoId));
-  if (typeof metaRaw !== "object" || metaRaw === null) {
-    return null;
-  }
-  const meta = metaRaw as PhotoMeta;
-  if (
-    typeof meta.id !== "string" ||
-    !isImageMimeType(meta.mimeType) ||
-    typeof meta.uploadedAtMs !== "number" ||
-    typeof meta.sequence !== "number" ||
-    typeof meta.delivered !== "boolean"
-  ) {
-    return null;
-  }
+): Promise<Uint8Array | null> {
   const result = await get(photoPath(token, photoId), {
     access: "private",
     useCache: false,
@@ -153,21 +191,24 @@ async function readPhoto(
   if (!result || result.statusCode !== 200) {
     return null;
   }
-  const bytes = new Uint8Array(await new Response(result.stream).arrayBuffer());
-  return {
-    id: meta.id,
-    mimeType: meta.mimeType,
-    bytes,
-    uploadedAtMs: meta.uploadedAtMs,
-    sequence: meta.sequence,
-    delivered: meta.delivered,
-  };
+  return new Uint8Array(await new Response(result.stream).arrayBuffer());
+}
+
+async function readStoredPhoto(
+  token: SessionToken,
+  meta: PhotoMeta,
+): Promise<StoredPhoto | null> {
+  const bytes = await readPhotoBytes(token, meta.id);
+  if (!bytes) {
+    return null;
+  }
+  return { ...meta, bytes };
 }
 
 export function createBlobPhotoRelayStore(): PhotoRelayStore {
   return {
     async createSession(session) {
-      await writeJson(sessionPath(session.token), session);
+      await writeSessionRecord({ ...session, photos: [] });
       await writeJson(codePath(session.shortCode), { token: session.token });
     },
     async getSession(token) {
@@ -185,9 +226,16 @@ export function createBlobPhotoRelayStore(): PhotoRelayStore {
       return parseSessionRecord(await readJson(sessionPath(token)));
     },
     async saveSession(session) {
-      await writeJson(sessionPath(session.token), session);
+      const current = await readSessionRecord(session.token);
+      await writeSessionRecord({
+        ...session,
+        photos: current?.photos ?? [],
+      });
     },
     async addPhoto(token, photo) {
+      if (!isPhotoId(photo.id)) {
+        throw new Error("invalid photo id");
+      }
       await put(photoPath(token, photo.id), Buffer.from(photo.bytes), {
         access: "private",
         addRandomSuffix: false,
@@ -196,62 +244,99 @@ export function createBlobPhotoRelayStore(): PhotoRelayStore {
         ttlDays: 1,
         ...blobOptions(),
       });
-      await writeJson(photoMetaPath(token, photo.id), {
+      const current = await readSessionRecord(token);
+      if (!current) {
+        return;
+      }
+      const photos = current.photos.filter((item) => item.id !== photo.id);
+      photos.push({
         id: photo.id,
         mimeType: photo.mimeType,
         uploadedAtMs: photo.uploadedAtMs,
         sequence: photo.sequence,
         delivered: false,
-      } satisfies PhotoMeta);
+      });
+      await writeSessionRecord({ ...current, photos });
     },
     async listPhotos(token) {
-      const blobs = await listAll(`${PHOTO_PREFIX}/${token}/`);
-      const ids = blobs
-        .map((blob) => blob.pathname.split("/").at(-1) ?? "")
-        .filter((name) => name.endsWith(".json"))
-        .map((name) => name.slice(0, -".json".length));
+      const current = await readSessionRecord(token);
+      if (!current) {
+        return [];
+      }
       const photos: StoredPhoto[] = [];
-      for (const id of ids) {
-        const photo = await readPhoto(token, id);
+      for (const meta of current.photos) {
+        const photo = await readStoredPhoto(token, meta);
         if (photo) {
           photos.push(photo);
         }
       }
-      return photos.sort((left, right) => left.sequence - right.sequence);
+      return photos;
+    },
+    async listPhotoMetas(token) {
+      const current = await readSessionRecord(token);
+      return (current?.photos ?? []) as StoredPhotoMeta[];
+    },
+    async getPhoto(token, photoId) {
+      if (!isPhotoId(photoId)) {
+        return null;
+      }
+      const current = await readSessionRecord(token);
+      const meta = current?.photos.find((photo) => photo.id === photoId);
+      if (!meta) {
+        return null;
+      }
+      return readStoredPhoto(token, meta);
     },
     async markPhotoDelivered(token, photoId) {
-      const photo = await readPhoto(token, photoId);
-      if (!photo) {
+      if (!isPhotoId(photoId)) {
         return;
       }
-      await writeJson(photoMetaPath(token, photoId), {
-        id: photo.id,
-        mimeType: photo.mimeType,
-        uploadedAtMs: photo.uploadedAtMs,
-        sequence: photo.sequence,
-        delivered: true,
-      } satisfies PhotoMeta);
+      const current = await readSessionRecord(token);
+      if (!current) {
+        return;
+      }
+      await writeSessionRecord({
+        ...current,
+        photos: current.photos.map((photo) =>
+          photo.id === photoId ? { ...photo, delivered: true } : photo,
+        ),
+      });
     },
     async deletePhoto(token, photoId) {
-      await del(
-        [photoPath(token, photoId), photoMetaPath(token, photoId)],
-        blobOptions(),
-      );
+      if (!isPhotoId(photoId)) {
+        return;
+      }
+      await del(photoPath(token, photoId), blobOptions());
+      const current = await readSessionRecord(token);
+      if (!current) {
+        return;
+      }
+      await writeSessionRecord({
+        ...current,
+        photos: current.photos.filter((photo) => photo.id !== photoId),
+      });
     },
     async cleanupExpired(nowMs) {
-      const blobs = await listAll(`${PHOTO_PREFIX}/`);
-      const metaBlobs = blobs.filter((blob) => blob.pathname.endsWith(".json"));
-      for (const blob of metaBlobs) {
+      const blobs = await listAll(`${SESSION_PREFIX}/`);
+      for (const blob of blobs) {
         const raw = await readJson(blob.pathname);
-        if (typeof raw !== "object" || raw === null) {
+        const session = parseSessionRecord(raw);
+        if (!session) {
           continue;
         }
-        const uploadedAtMs = (raw as { uploadedAtMs?: unknown }).uploadedAtMs;
-        if (typeof uploadedAtMs !== "number" || !isPhotoExpired(uploadedAtMs, nowMs)) {
-          continue;
+        const photos = parsePhotoIndex(raw);
+        for (const photo of photos) {
+          if (!isPhotoExpired(photo.uploadedAtMs, nowMs)) {
+            continue;
+          }
+          await del(photoPath(session.token, photo.id), blobOptions());
         }
-        const photoPathname = blob.pathname.slice(0, -".json".length);
-        await del([blob.pathname, photoPathname], blobOptions());
+        const remaining = photos.filter(
+          (photo) => !isPhotoExpired(photo.uploadedAtMs, nowMs),
+        );
+        if (remaining.length !== photos.length) {
+          await writeSessionRecord({ ...session, photos: remaining });
+        }
       }
     },
   };

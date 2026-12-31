@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import {
-  PHONE_UPLOAD_MAX_BYTES,
-  parsePhoneUploadFile,
-} from "../domain/upload";
+import { PHONE_UPLOAD_MAX_BYTES } from "../domain/upload";
 import { SESSION_EXPIRED_MESSAGE } from "../domain/session";
+import { preparePhonePhoto } from "./prepare-phone-photo";
 
 export function PhoneUploadScreen({ token }: { token: string }) {
   const [ready, setReady] = useState(false);
@@ -58,16 +56,13 @@ export function PhoneUploadScreen({ token }: { token: string }) {
       setError("請選擇要傳到電腦的照片。");
       return;
     }
-    const parsed = parsePhoneUploadFile({
-      mimeType: selected.type,
-      byteLength: selected.size,
-    });
-    if (!parsed.ok) {
-      setError(parsed.error);
+    const prepared = await preparePhonePhoto(selected);
+    if (!prepared.ok) {
+      setError(prepared.error);
       return;
     }
     const body = new FormData();
-    body.set("file", selected);
+    body.set("file", prepared.file);
     const response = await fetch(`/api/phone-upload/sessions/${token}/photos`, {
       method: "POST",
       body,

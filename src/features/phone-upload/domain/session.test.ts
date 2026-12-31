@@ -5,6 +5,7 @@ import {
   canAcceptPhoto,
   isPhotoExpired,
   isSessionExpired,
+  parsePhotoId,
   parseSessionToken,
   parseShortCode,
   phoneUploadStatus,
@@ -41,6 +42,18 @@ describe("parseSessionToken", () => {
     expect(parseSessionToken("abc")).toBeNull();
     expect(parseSessionToken("g".repeat(64))).toBeNull();
     expect(parseSessionToken(12)).toBeNull();
+  });
+});
+
+describe("parsePhotoId", () => {
+  test("accepts a 16-character hex photo id", () => {
+    expect(parsePhotoId("A1B2C3D4E5F60718")).toBe("a1b2c3d4e5f60718");
+  });
+
+  test("rejects path traversal and short ids", () => {
+    expect(parsePhotoId("../etc/passwd")).toBeNull();
+    expect(parsePhotoId("abcd")).toBeNull();
+    expect(parsePhotoId("g".repeat(16))).toBeNull();
   });
 });
 

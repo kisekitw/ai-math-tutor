@@ -5,13 +5,16 @@ import type {
   ShortCode,
 } from "../domain/session";
 
-export type StoredPhoto = {
+export type StoredPhotoMeta = {
   id: string;
   mimeType: ImageMimeType;
-  bytes: Uint8Array;
   uploadedAtMs: number;
   sequence: number;
   delivered: boolean;
+};
+
+export type StoredPhoto = StoredPhotoMeta & {
+  bytes: Uint8Array;
 };
 
 export type PhotoRelayStore = {
@@ -24,6 +27,8 @@ export type PhotoRelayStore = {
     photo: Omit<StoredPhoto, "delivered">,
   ): Promise<void>;
   listPhotos(token: SessionToken): Promise<StoredPhoto[]>;
+  listPhotoMetas(token: SessionToken): Promise<StoredPhotoMeta[]>;
+  getPhoto(token: SessionToken, photoId: string): Promise<StoredPhoto | null>;
   markPhotoDelivered(token: SessionToken, photoId: string): Promise<void>;
   deletePhoto(token: SessionToken, photoId: string): Promise<void>;
   cleanupExpired(nowMs: number): Promise<void>;

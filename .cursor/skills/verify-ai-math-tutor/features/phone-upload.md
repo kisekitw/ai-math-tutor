@@ -34,5 +34,6 @@ Preconditions:
 ## Gotchas
 
 - Automated tests must keep `TUTOR_TEST_MODE=1`. Do not point this path at the real Blob store.
-- The computer poll returns image data URLs. Private blob URLs stay on the server.
-- Session QR lifetime is 10 minutes. Cloud photo copies expire after 1 hour. Blob `ttlDays` cannot express 1 hour, so the app deletes photos on dialog close and cleans photos older than 1 hour when a new session starts or a poll runs. Blob `ttlDays: 1` is only a day-granularity backup.
+- The phone compresses photos to a JPEG with long side at most 2048px before upload. Originals over 10MB still show `圖片不可超過 10MB`.
+- The computer poll returns photo ids. The computer then fetches each photo as a data URL. Private blob URLs stay on the server.
+- Session QR lifetime is 10 minutes. Cloud photo copies expire after 1 hour. Blob `ttlDays` cannot express 1 hour, so the app deletes photos on dialog close and cleans photos older than 1 hour when a new session starts. Polls expire photos for the current session only. Blob `ttlDays: 1` is only a day-granularity backup.

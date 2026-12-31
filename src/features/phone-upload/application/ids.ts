@@ -36,7 +36,8 @@ export function createShortCode(
 }
 
 export function createPhotoId(randomBytes: (size: number) => Uint8Array): string {
-  return Array.from(randomBytes(8), (byte) =>
+  const photoId = Array.from(randomBytes(8), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
+  return photoId;
 }
