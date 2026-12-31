@@ -1,19 +1,21 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { SESSION_TTL_MS, parseSessionToken } from "../domain/session";
+import { PHOTO_TTL_MS, SESSION_TTL_MS, parseSessionToken } from "../domain/session";
 import {
   PHONE_UPLOAD_MIME_MESSAGE,
   PHONE_UPLOAD_TOO_LARGE_MESSAGE,
 } from "../domain/upload";
 import {
   createMemoryPhotoRelayStore,
+  readMemoryPhotoRelayOpCounts,
+  resetMemoryPhotoRelayOpCounts,
   resetMemoryPhotoRelayStore,
 } from "../infrastructure/memory-photo-relay-store";
 import {
   closePhoneUploadSession,
   createPhoneUploadSession,
   expirePhoneUploadSessionForTest,
+  fetchPhoneUploadPhotos,
   lookupPhoneUploadShortCode,
-  pollPhoneUploadPhotos,
   readPhoneUploadPhoto,
   submitPhoneUploadPhoto,
 } from "./relay";
@@ -59,29 +61,36 @@ describe("phone upload relay", () => {
     const first = await submitPhoneUploadPhoto(store, time, created.token, {
       mimeType: "image/png",
       bytes: PNG_BYTES,
+      sequence: 1,
     });
+    time.advance(1);
     const second = await submitPhoneUploadPhoto(store, time, created.token, {
       mimeType: "image/jpeg",
       bytes: JPEG_BYTES,
+      sequence: 2,
     });
     expect(first).toEqual({ ok: true });
     expect(second).toEqual({ ok: true });
 
-    const polled = await pollPhoneUploadPhotos(store, created.token, time.nowMs());
-    expect(polled.ok).toBe(true);
-    if (!polled.ok) {
+    const fetched = await fetchPhoneUploadPhotos(
+      store,
+      created.token,
+      time.nowMs(),
+    );
+    expect(fetched.ok).toBe(true);
+    if (!fetched.ok) {
       throw new Error("expected photos");
     }
-    expect(polled.photos).toHaveLength(2);
-    expect(polled.photos[0]?.mimeType).toBe("image/png");
-    expect(polled.photos[1]?.mimeType).toBe("image/jpeg");
-    expect(JSON.stringify(polled)).not.toContain("blob.vercel-storage.com");
-    expect(JSON.stringify(polled)).not.toContain("imageDataUrl");
+    expect(fetched.photos).toHaveLength(2);
+    expect(fetched.photos[0]?.mimeType).toBe("image/png");
+    expect(fetched.photos[1]?.mimeType).toBe("image/jpeg");
+    expect(JSON.stringify(fetched)).not.toContain("blob.vercel-storage.com");
+    expect(JSON.stringify(fetched)).not.toContain("imageDataUrl");
 
     const firstPhoto = await readPhoneUploadPhoto(
       store,
       created.token,
-      polled.photos[0]?.id,
+      fetched.photos[0]?.id,
       time.nowMs(),
     );
     expect(firstPhoto.ok).toBe(true);
@@ -92,17 +101,6 @@ describe("phone upload relay", () => {
       true,
     );
     expect(firstPhoto.photo.imageDataUrl).not.toContain("blob.vercel-storage.com");
-
-    const secondPoll = await pollPhoneUploadPhotos(
-      store,
-      created.token,
-      time.nowMs(),
-    );
-    expect(secondPoll.ok).toBe(true);
-    if (!secondPoll.ok) {
-      throw new Error("expected photos to remain until the dialog closes");
-    }
-    expect(secondPoll.photos).toHaveLength(2);
   });
 
   test("rejects a wrong short code, oversized file, spoofed image, and expired session", async () => {
@@ -164,25 +162,107 @@ describe("phone upload relay", () => {
     ).toMatchObject({ ok: false, status: 404 });
   });
 
-  test("expires a session after 10 minutes and deletes photos after close", async () => {
+  test("blocks new uploads after 10 minutes but still fetches photos for an hour", async () => {
     const store = createMemoryPhotoRelayStore();
     const time = clock(9_000);
     const created = await createPhoneUploadSession(store, time);
-    time.advance(SESSION_TTL_MS);
-    expect(
-      await pollPhoneUploadPhotos(store, created.token, time.nowMs()),
-    ).toMatchObject({ ok: false, status: 410 });
-
-    const next = await createPhoneUploadSession(store, time);
-    await submitPhoneUploadPhoto(store, time, next.token, {
+    await submitPhoneUploadPhoto(store, time, created.token, {
       mimeType: "image/webp",
       bytes: WEBP_BYTES,
+      sequence: 1,
     });
-    await closePhoneUploadSession(store, next.token);
-    const token = parseSessionToken(next.token);
+    time.advance(SESSION_TTL_MS);
+    expect(
+      await submitPhoneUploadPhoto(store, time, created.token, {
+        mimeType: "image/png",
+        bytes: PNG_BYTES,
+      }),
+    ).toMatchObject({ ok: false, status: 410 });
+    const fetched = await fetchPhoneUploadPhotos(
+      store,
+      created.token,
+      time.nowMs(),
+    );
+    expect(fetched.ok).toBe(true);
+    if (!fetched.ok) {
+      throw new Error("expected photos after QR expiry");
+    }
+    expect(fetched.photos).toHaveLength(1);
+
+    await closePhoneUploadSession(store, created.token);
+    const token = parseSessionToken(created.token);
     if (!token) {
       throw new Error("expected a session token");
     }
     expect(await store.listPhotos(token)).toHaveLength(0);
+
+    const next = await createPhoneUploadSession(store, time);
+    await submitPhoneUploadPhoto(store, time, next.token, {
+      mimeType: "image/png",
+      bytes: PNG_BYTES,
+    });
+    time.advance(PHOTO_TTL_MS);
+    await store.cleanupExpired(time.nowMs());
+    const nextToken = parseSessionToken(next.token);
+    if (!nextToken) {
+      throw new Error("expected a session token");
+    }
+    expect(await store.listPhotos(nextToken)).toHaveLength(0);
+  });
+
+  test("counts blob-equivalent ops for one session, 10 photos, 2 refreshes, and close", async () => {
+    const store = createMemoryPhotoRelayStore();
+    const time = clock(20_000);
+    resetMemoryPhotoRelayOpCounts();
+    const created = await createPhoneUploadSession(store, time);
+    for (let index = 1; index <= 10; index += 1) {
+      time.advance(1);
+      const submitted = await submitPhoneUploadPhoto(store, time, created.token, {
+        mimeType: "image/png",
+        bytes: PNG_BYTES,
+        sequence: index,
+      });
+      expect(submitted).toEqual({ ok: true });
+    }
+
+    const firstRefresh = await fetchPhoneUploadPhotos(
+      store,
+      created.token,
+      time.nowMs(),
+      true,
+    );
+    expect(firstRefresh.ok).toBe(true);
+    if (!firstRefresh.ok) {
+      throw new Error("expected photos");
+    }
+    expect(firstRefresh.photos).toHaveLength(10);
+    expect(
+      firstRefresh.photos.every(
+        (photo) => "imageDataUrl" in photo && photo.imageDataUrl.length > 0,
+      ),
+    ).toBe(true);
+
+    const secondRefresh = await fetchPhoneUploadPhotos(
+      store,
+      created.token,
+      time.nowMs(),
+    );
+    expect(secondRefresh.ok).toBe(true);
+
+    await closePhoneUploadSession(store, created.token);
+    const ops = readMemoryPhotoRelayOpCounts();
+    const advanced = ops.put + ops.list;
+    const simple = ops.get;
+    expect(advanced).toBeLessThanOrEqual(17);
+    expect(simple).toBeLessThanOrEqual(24);
+    expect(ops.del).toBeGreaterThanOrEqual(10);
+    console.log(
+      JSON.stringify({
+        journey: "1 session, 10 photos, 2 refreshes, close",
+        ops,
+        advanced,
+        simple,
+      }),
+    );
   });
 });

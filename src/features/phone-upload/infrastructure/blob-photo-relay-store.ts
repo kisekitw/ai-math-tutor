@@ -2,11 +2,15 @@ import { del, get, list, put } from "@vercel/blob";
 import { isImageMimeType } from "@/features/shared/domain";
 import type { ImageMimeType } from "@/features/shared/domain";
 import {
+  comparePhotoIds,
   isPhotoExpired,
-  isPhotoId,
+  isSessionSweepDue,
+  parsePhotoId,
   parseSessionToken,
   parseShortCode,
+  photoUploadedAtMs,
   type PhoneUploadSession,
+  type PhotoId,
   type SessionToken,
   type ShortCode,
 } from "../domain/session";
@@ -21,22 +25,12 @@ const SESSION_PREFIX = `${PREFIX}/sessions`;
 const CODE_PREFIX = `${PREFIX}/codes`;
 const PHOTO_PREFIX = `${PREFIX}/photos`;
 
-type PhotoMeta = {
-  id: string;
-  mimeType: ImageMimeType;
-  uploadedAtMs: number;
-  sequence: number;
-  delivered: boolean;
-};
-
 type SessionRecord = {
   token: string;
   shortCode: string;
   createdAtMs: number;
   expiresAtMs: number;
   closed: boolean;
-  photoCount: number;
-  photos: PhotoMeta[];
 };
 
 function blobOptions() {
@@ -52,8 +46,12 @@ function codePath(shortCode: ShortCode) {
   return `${CODE_PREFIX}/${shortCode}.json`;
 }
 
-function photoPath(token: SessionToken, photoId: string) {
+function photoPath(token: SessionToken, photoId: PhotoId) {
   return `${PHOTO_PREFIX}/${token}/${photoId}`;
+}
+
+function photoPrefix(token: SessionToken) {
+  return `${PHOTO_PREFIX}/${token}/`;
 }
 
 async function readJson(pathname: string): Promise<unknown> {
@@ -79,47 +77,8 @@ async function writeJson(pathname: string, value: unknown) {
     addRandomSuffix: false,
     allowOverwrite: true,
     contentType: "application/json",
-    ttlDays: 1,
     ...blobOptions(),
   });
-}
-
-function parsePhotoMeta(raw: unknown): PhotoMeta | null {
-  if (typeof raw !== "object" || raw === null) {
-    return null;
-  }
-  const meta = raw as PhotoMeta;
-  if (
-    typeof meta.id !== "string" ||
-    !isPhotoId(meta.id) ||
-    !isImageMimeType(meta.mimeType) ||
-    typeof meta.uploadedAtMs !== "number" ||
-    typeof meta.sequence !== "number" ||
-    typeof meta.delivered !== "boolean"
-  ) {
-    return null;
-  }
-  return {
-    id: meta.id,
-    mimeType: meta.mimeType,
-    uploadedAtMs: meta.uploadedAtMs,
-    sequence: meta.sequence,
-    delivered: meta.delivered,
-  };
-}
-
-function parsePhotoIndex(raw: unknown): PhotoMeta[] {
-  if (typeof raw !== "object" || raw === null || !("photos" in raw)) {
-    return [];
-  }
-  const photos = (raw as { photos: unknown }).photos;
-  if (!Array.isArray(photos)) {
-    return [];
-  }
-  return photos
-    .map(parsePhotoMeta)
-    .filter((photo): photo is PhotoMeta => photo !== null)
-    .sort((left, right) => left.sequence - right.sequence);
 }
 
 function parseSessionRecord(raw: unknown): PhoneUploadSession | null {
@@ -134,8 +93,7 @@ function parseSessionRecord(raw: unknown): PhoneUploadSession | null {
     !shortCode ||
     typeof record.createdAtMs !== "number" ||
     typeof record.expiresAtMs !== "number" ||
-    typeof record.closed !== "boolean" ||
-    typeof record.photoCount !== "number"
+    typeof record.closed !== "boolean"
   ) {
     return null;
   }
@@ -145,23 +103,7 @@ function parseSessionRecord(raw: unknown): PhoneUploadSession | null {
     createdAtMs: record.createdAtMs,
     expiresAtMs: record.expiresAtMs,
     closed: record.closed,
-    photoCount: record.photoCount,
   };
-}
-
-async function readSessionRecord(
-  token: SessionToken,
-): Promise<SessionRecord | null> {
-  const raw = await readJson(sessionPath(token));
-  const session = parseSessionRecord(raw);
-  if (!session) {
-    return null;
-  }
-  return { ...session, photos: parsePhotoIndex(raw) };
-}
-
-async function writeSessionRecord(record: SessionRecord) {
-  await writeJson(sessionPath(record.token as SessionToken), record);
 }
 
 async function listAll(prefix: string) {
@@ -179,9 +121,34 @@ async function listAll(prefix: string) {
   return blobs;
 }
 
+function mimeFromBytes(bytes: Uint8Array): ImageMimeType | null {
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    return "image/jpeg";
+  }
+  if (
+    bytes.length >= 12 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return null;
+}
+
 async function readPhotoBytes(
   token: SessionToken,
-  photoId: string,
+  photoId: PhotoId,
 ): Promise<Uint8Array | null> {
   const result = await get(photoPath(token, photoId), {
     access: "private",
@@ -194,21 +161,30 @@ async function readPhotoBytes(
   return new Uint8Array(await new Response(result.stream).arrayBuffer());
 }
 
-async function readStoredPhoto(
+function metaFromPath(
+  pathname: string,
   token: SessionToken,
-  meta: PhotoMeta,
-): Promise<StoredPhoto | null> {
-  const bytes = await readPhotoBytes(token, meta.id);
-  if (!bytes) {
+): StoredPhotoMeta | null {
+  const prefix = photoPrefix(token);
+  if (!pathname.startsWith(prefix)) {
     return null;
   }
-  return { ...meta, bytes };
+  const photoId = parsePhotoId(pathname.slice(prefix.length));
+  const uploadedAtMs = photoId ? photoUploadedAtMs(photoId) : null;
+  if (!photoId || uploadedAtMs === null) {
+    return null;
+  }
+  return {
+    id: photoId,
+    mimeType: "image/jpeg",
+    uploadedAtMs,
+  };
 }
 
 export function createBlobPhotoRelayStore(): PhotoRelayStore {
   return {
     async createSession(session) {
-      await writeSessionRecord({ ...session, photos: [] });
+      await writeJson(sessionPath(session.token), session);
       await writeJson(codePath(session.shortCode), { token: session.token });
     },
     async getSession(token) {
@@ -226,14 +202,10 @@ export function createBlobPhotoRelayStore(): PhotoRelayStore {
       return parseSessionRecord(await readJson(sessionPath(token)));
     },
     async saveSession(session) {
-      const current = await readSessionRecord(session.token);
-      await writeSessionRecord({
-        ...session,
-        photos: current?.photos ?? [],
-      });
+      await writeJson(sessionPath(session.token), session);
     },
     async addPhoto(token, photo) {
-      if (!isPhotoId(photo.id)) {
+      if (!parsePhotoId(photo.id)) {
         throw new Error("invalid photo id");
       }
       await put(photoPath(token, photo.id), Buffer.from(photo.bytes), {
@@ -241,102 +213,66 @@ export function createBlobPhotoRelayStore(): PhotoRelayStore {
         addRandomSuffix: false,
         allowOverwrite: true,
         contentType: photo.mimeType,
-        ttlDays: 1,
         ...blobOptions(),
       });
-      const current = await readSessionRecord(token);
-      if (!current) {
-        return;
-      }
-      const photos = current.photos.filter((item) => item.id !== photo.id);
-      photos.push({
-        id: photo.id,
-        mimeType: photo.mimeType,
-        uploadedAtMs: photo.uploadedAtMs,
-        sequence: photo.sequence,
-        delivered: false,
-      });
-      await writeSessionRecord({ ...current, photos });
     },
     async listPhotos(token) {
-      const current = await readSessionRecord(token);
-      if (!current) {
-        return [];
-      }
-      const photos: StoredPhoto[] = [];
-      for (const meta of current.photos) {
-        const photo = await readStoredPhoto(token, meta);
-        if (photo) {
-          photos.push(photo);
-        }
-      }
-      return photos;
-    },
-    async listPhotoMetas(token) {
-      const current = await readSessionRecord(token);
-      return (current?.photos ?? []) as StoredPhotoMeta[];
+      const blobs = await listAll(photoPrefix(token));
+      return blobs
+        .map((blob) => metaFromPath(blob.pathname, token))
+        .filter((photo): photo is StoredPhotoMeta => photo !== null)
+        .sort((left, right) => comparePhotoIds(left.id, right.id));
     },
     async getPhoto(token, photoId) {
-      if (!isPhotoId(photoId)) {
+      const parsed = parsePhotoId(photoId);
+      const uploadedAtMs = parsed ? photoUploadedAtMs(parsed) : null;
+      if (!parsed || uploadedAtMs === null) {
         return null;
       }
-      const current = await readSessionRecord(token);
-      const meta = current?.photos.find((photo) => photo.id === photoId);
-      if (!meta) {
+      const bytes = await readPhotoBytes(token, parsed);
+      if (!bytes) {
         return null;
       }
-      return readStoredPhoto(token, meta);
-    },
-    async markPhotoDelivered(token, photoId) {
-      if (!isPhotoId(photoId)) {
-        return;
+      const mimeType = mimeFromBytes(bytes);
+      if (!mimeType || !isImageMimeType(mimeType)) {
+        return null;
       }
-      const current = await readSessionRecord(token);
-      if (!current) {
-        return;
-      }
-      await writeSessionRecord({
-        ...current,
-        photos: current.photos.map((photo) =>
-          photo.id === photoId ? { ...photo, delivered: true } : photo,
-        ),
-      });
+      return {
+        id: parsed,
+        mimeType,
+        uploadedAtMs,
+        bytes,
+      } satisfies StoredPhoto;
     },
     async deletePhoto(token, photoId) {
-      if (!isPhotoId(photoId)) {
+      const parsed = parsePhotoId(photoId);
+      if (!parsed) {
         return;
       }
-      await del(photoPath(token, photoId), blobOptions());
-      const current = await readSessionRecord(token);
-      if (!current) {
-        return;
-      }
-      await writeSessionRecord({
-        ...current,
-        photos: current.photos.filter((photo) => photo.id !== photoId),
-      });
+      await del(photoPath(token, parsed), blobOptions());
     },
     async cleanupExpired(nowMs) {
-      const blobs = await listAll(`${SESSION_PREFIX}/`);
+      const blobs = await listAll(`${PREFIX}/`);
+      const deletions: string[] = [];
       for (const blob of blobs) {
-        const raw = await readJson(blob.pathname);
-        const session = parseSessionRecord(raw);
-        if (!session) {
+        if (blob.pathname.startsWith(`${PHOTO_PREFIX}/`)) {
+          const photoId = parsePhotoId(blob.pathname.split("/").at(-1) ?? "");
+          const uploadedAtMs = photoId ? photoUploadedAtMs(photoId) : null;
+          if (uploadedAtMs !== null && isPhotoExpired(uploadedAtMs, nowMs)) {
+            deletions.push(blob.pathname);
+          }
           continue;
         }
-        const photos = parsePhotoIndex(raw);
-        for (const photo of photos) {
-          if (!isPhotoExpired(photo.uploadedAtMs, nowMs)) {
-            continue;
+        if (blob.pathname.startsWith(`${SESSION_PREFIX}/`)) {
+          const session = parseSessionRecord(await readJson(blob.pathname));
+          if (session && isSessionSweepDue(session, nowMs)) {
+            deletions.push(blob.pathname);
+            deletions.push(codePath(session.shortCode));
           }
-          await del(photoPath(session.token, photo.id), blobOptions());
         }
-        const remaining = photos.filter(
-          (photo) => !isPhotoExpired(photo.uploadedAtMs, nowMs),
-        );
-        if (remaining.length !== photos.length) {
-          await writeSessionRecord({ ...session, photos: remaining });
-        }
+      }
+      if (deletions.length > 0) {
+        await del(deletions, blobOptions());
       }
     },
   };

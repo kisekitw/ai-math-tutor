@@ -1,11 +1,11 @@
 import {
   createRelayClock,
-  pollPhoneUploadPhotos,
+  fetchPhoneUploadPhotos,
   resolvePhotoRelayStore,
 } from "@/features/phone-upload/server";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ token: string }> },
 ) {
   const resolved = resolvePhotoRelayStore(process.env);
@@ -13,10 +13,12 @@ export async function GET(
     return Response.json({ error: resolved.error }, { status: 503 });
   }
   const { token } = await context.params;
-  const result = await pollPhoneUploadPhotos(
+  const includeBytes = new URL(request.url).searchParams.get("bytes") === "1";
+  const result = await fetchPhoneUploadPhotos(
     resolved.store,
     token,
     createRelayClock().nowMs(),
+    includeBytes,
   );
   if (!result.ok) {
     return Response.json({ error: result.error }, { status: result.status });

@@ -1,8 +1,10 @@
 import {
   SHORT_CODE_ALPHABET,
   SHORT_CODE_LENGTH,
+  buildPhotoId,
   parseSessionToken,
   parseShortCode,
+  type PhotoId,
   type SessionToken,
   type ShortCode,
 } from "../domain/session";
@@ -35,9 +37,13 @@ export function createShortCode(
   return parsed;
 }
 
-export function createPhotoId(randomBytes: (size: number) => Uint8Array): string {
-  const photoId = Array.from(randomBytes(8), (byte) =>
+export function createPhotoId(
+  randomBytes: (size: number) => Uint8Array,
+  uploadedAtMs: number,
+  sequence: number,
+): PhotoId {
+  const nonceHex = Array.from(randomBytes(8), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  return photoId;
+  return buildPhotoId(uploadedAtMs, sequence, nonceHex);
 }

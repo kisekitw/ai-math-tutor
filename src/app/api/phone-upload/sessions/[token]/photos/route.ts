@@ -32,7 +32,7 @@ export async function POST(
     resolved.store,
     createRelayClock(),
     token,
-    { mimeType: file.type, bytes },
+    { mimeType: file.type, bytes, sequence: form.get("sequence") },
   );
   if (!result.ok) {
     return Response.json({ error: result.error }, { status: result.status });

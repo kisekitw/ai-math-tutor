@@ -2,14 +2,19 @@ import { describe, expect, test } from "vitest";
 import {
   PHOTO_TTL_MS,
   SESSION_TTL_MS,
+  buildPhotoId,
   canAcceptPhoto,
+  canFetchPhotos,
   isPhotoExpired,
   isSessionExpired,
+  isSessionSweepDue,
   parsePhotoId,
+  parsePhotoSequence,
   parseSessionToken,
   parseShortCode,
   phoneUploadStatus,
   photoExpiresAtMs,
+  photoUploadedAtMs,
   sessionExpiresAtMs,
   type PhoneUploadSession,
   type SessionToken,
@@ -28,7 +33,6 @@ function session(
     createdAtMs: 1_000,
     expiresAtMs: 1_000 + SESSION_TTL_MS,
     closed: false,
-    photoCount: 0,
     ...overrides,
   };
 }
@@ -46,14 +50,30 @@ describe("parseSessionToken", () => {
 });
 
 describe("parsePhotoId", () => {
-  test("accepts a 16-character hex photo id", () => {
-    expect(parsePhotoId("A1B2C3D4E5F60718")).toBe("a1b2c3d4e5f60718");
+  test("accepts an ordered photo id", () => {
+    expect(parsePhotoId("0000000005000-0002-A1B2C3D4E5F60718")).toBe(
+      "0000000005000-0002-a1b2c3d4e5f60718",
+    );
   });
 
   test("rejects path traversal and short ids", () => {
     expect(parsePhotoId("../etc/passwd")).toBeNull();
     expect(parsePhotoId("abcd")).toBeNull();
-    expect(parsePhotoId("g".repeat(16))).toBeNull();
+    expect(parsePhotoId("a1b2c3d4e5f60718")).toBeNull();
+  });
+});
+
+describe("photo id order", () => {
+  test("encodes upload time and sequence", () => {
+    const photoId = buildPhotoId(5_000, 2, "a1b2c3d4e5f60718");
+    expect(photoId).toBe("0000000005000-0002-a1b2c3d4e5f60718");
+    expect(photoUploadedAtMs(photoId)).toBe(5_000);
+  });
+
+  test("falls back to sequence 1 for bad input", () => {
+    expect(parsePhotoSequence("3")).toBe(3);
+    expect(parsePhotoSequence("0")).toBe(1);
+    expect(parsePhotoSequence("nope")).toBe(1);
   });
 });
 
@@ -70,11 +90,8 @@ describe("parseShortCode", () => {
 });
 
 describe("phoneUploadStatus", () => {
-  test("starts waiting and becomes received after a photo", () => {
+  test("starts waiting", () => {
     expect(phoneUploadStatus(session(), 1_000)).toBe("waiting");
-    expect(phoneUploadStatus(session({ photoCount: 2 }), 1_000)).toBe(
-      "received",
-    );
   });
 
   test("expires at the 10 minute boundary", () => {
@@ -87,17 +104,14 @@ describe("phoneUploadStatus", () => {
     );
   });
 
-  test("closed wins over received", () => {
-    expect(
-      phoneUploadStatus(session({ closed: true, photoCount: 1 }), 1_000),
-    ).toBe("closed");
+  test("closed wins over waiting", () => {
+    expect(phoneUploadStatus(session({ closed: true }), 1_000)).toBe("closed");
   });
 });
 
 describe("canAcceptPhoto", () => {
-  test("allows waiting and received sessions", () => {
+  test("allows waiting sessions", () => {
     expect(canAcceptPhoto(session(), 1_000)).toBe(true);
-    expect(canAcceptPhoto(session({ photoCount: 1 }), 1_000)).toBe(true);
   });
 
   test("rejects expired and closed sessions", () => {
@@ -106,10 +120,19 @@ describe("canAcceptPhoto", () => {
   });
 });
 
+describe("canFetchPhotos", () => {
+  test("allows fetch after upload expiry until one hour from session create", () => {
+    expect(canFetchPhotos(session(), 1_000 + SESSION_TTL_MS)).toBe(true);
+    expect(canFetchPhotos(session(), 1_000 + PHOTO_TTL_MS)).toBe(false);
+    expect(canFetchPhotos(session({ closed: true }), 1_000)).toBe(false);
+  });
+});
+
 describe("photo expiry", () => {
   test("expires photos after one hour", () => {
     expect(photoExpiresAtMs(5_000)).toBe(5_000 + PHOTO_TTL_MS);
     expect(isPhotoExpired(5_000, 5_000 + PHOTO_TTL_MS - 1)).toBe(false);
     expect(isPhotoExpired(5_000, 5_000 + PHOTO_TTL_MS)).toBe(true);
+    expect(isSessionSweepDue(session(), 1_000 + PHOTO_TTL_MS)).toBe(true);
   });
 });

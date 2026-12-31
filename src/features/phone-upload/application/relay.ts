@@ -5,11 +5,15 @@ import {
   SESSION_NOT_FOUND_MESSAGE,
   SHORT_CODE_NOT_FOUND_MESSAGE,
   canAcceptPhoto,
+  canFetchPhotos,
+  comparePhotoIds,
   isPhotoExpired,
   parsePhotoId,
+  parsePhotoSequence,
   parseSessionToken,
   parseShortCode,
   phoneUploadStatus,
+  photoUploadedAtMs,
   sessionExpiresAtMs,
   type PhoneUploadSession,
   type PhoneUploadStatus,
@@ -74,7 +78,6 @@ export async function createPhoneUploadSession(
     createdAtMs: nowMs,
     expiresAtMs: sessionExpiresAtMs(nowMs),
     closed: false,
-    photoCount: 0,
   };
   await store.createSession(session);
   return {
@@ -145,7 +148,7 @@ export async function submitPhoneUploadPhoto(
   store: PhotoRelayStore,
   clock: RelayClock,
   rawToken: unknown,
-  file: { mimeType: unknown; bytes: Uint8Array },
+  file: { mimeType: unknown; bytes: Uint8Array; sequence?: unknown },
 ): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
   const parsedFile = parsePhoneUploadFile({
     mimeType: file.mimeType,
@@ -179,26 +182,27 @@ export async function submitPhoneUploadPhoto(
     };
   }
 
+  const photoId = createPhotoId(
+    clock.randomBytes,
+    nowMs,
+    parsePhotoSequence(file.sequence),
+  );
   await store.addPhoto(token, {
-    id: createPhotoId(clock.randomBytes),
+    id: photoId,
     mimeType: detectedMimeType,
     bytes: file.bytes,
     uploadedAtMs: nowMs,
-    sequence: session.photoCount + 1,
-  });
-  await store.saveSession({
-    ...session,
-    photoCount: session.photoCount + 1,
   });
   return { ok: true };
 }
 
-export async function pollPhoneUploadPhotos(
+export async function fetchPhoneUploadPhotos(
   store: PhotoRelayStore,
   rawToken: unknown,
   nowMs: number,
+  includeBytes = false,
 ): Promise<
-  | { ok: true; status: PhoneUploadStatus; photos: DeliveredPhoto[] }
+  | { ok: true; photos: Array<DeliveredPhoto | DeliveredPhotoBytes> }
   | { ok: false; error: string; status: number }
 > {
   const token = parseSessionToken(rawToken);
@@ -209,33 +213,40 @@ export async function pollPhoneUploadPhotos(
   if (!session) {
     return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
   }
-
-  const photos = await store.listPhotoMetas(token);
-  const delivered: DeliveredPhoto[] = [];
-  for (const photo of photos) {
-    if (isPhotoExpired(photo.uploadedAtMs, nowMs)) {
-      await store.deletePhoto(token, photo.id);
-      continue;
-    }
-    delivered.push({
-      id: photo.id,
-      mimeType: photo.mimeType,
-    });
-  }
-
-  const status = phoneUploadStatus(session, nowMs);
-  if (status === "expired" && delivered.length === 0) {
-    return { ok: false, error: SESSION_EXPIRED_MESSAGE, status: 410 };
-  }
-  if (status === "closed" && delivered.length === 0) {
+  if (session.closed) {
     return { ok: false, error: SESSION_CLOSED_MESSAGE, status: 410 };
   }
+  if (!canFetchPhotos(session, nowMs)) {
+    return { ok: false, error: SESSION_EXPIRED_MESSAGE, status: 410 };
+  }
 
-  return {
-    ok: true,
-    status: status === "waiting" && delivered.length > 0 ? "received" : status,
-    photos: delivered,
-  };
+  const photos = (await store.listPhotos(token))
+    .filter((photo) => !isPhotoExpired(photo.uploadedAtMs, nowMs))
+    .sort((left, right) => comparePhotoIds(left.id, right.id));
+
+  if (!includeBytes) {
+    return {
+      ok: true,
+      photos: photos.map((photo) => ({
+        id: photo.id,
+        mimeType: photo.mimeType,
+      })),
+    };
+  }
+
+  const loaded: DeliveredPhotoBytes[] = [];
+  for (const meta of photos) {
+    const photo = await store.getPhoto(token, meta.id);
+    if (!photo) {
+      continue;
+    }
+    loaded.push({
+      id: photo.id,
+      mimeType: photo.mimeType,
+      imageDataUrl: bytesToDataUrl(photo.mimeType, photo.bytes),
+    });
+  }
+  return { ok: true, photos: loaded };
 }
 
 export async function readPhoneUploadPhoto(
@@ -256,23 +267,20 @@ export async function readPhoneUploadPhoto(
   if (!session) {
     return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
   }
-  const status = phoneUploadStatus(session, nowMs);
-  if (status === "expired") {
+  if (session.closed) {
+    return { ok: false, error: SESSION_CLOSED_MESSAGE, status: 410 };
+  }
+  if (!canFetchPhotos(session, nowMs)) {
     return { ok: false, error: SESSION_EXPIRED_MESSAGE, status: 410 };
   }
-  if (status === "closed") {
-    return { ok: false, error: SESSION_CLOSED_MESSAGE, status: 410 };
+  const uploadedAtMs = photoUploadedAtMs(photoId);
+  if (uploadedAtMs === null || isPhotoExpired(uploadedAtMs, nowMs)) {
+    return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
   }
 
   const photo = await store.getPhoto(token, photoId);
-  if (!photo || isPhotoExpired(photo.uploadedAtMs, nowMs)) {
-    if (photo) {
-      await store.deletePhoto(token, photo.id);
-    }
+  if (!photo) {
     return { ok: false, error: SESSION_NOT_FOUND_MESSAGE, status: 404 };
-  }
-  if (!photo.delivered) {
-    await store.markPhotoDelivered(token, photo.id);
   }
   return {
     ok: true,

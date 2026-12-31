@@ -15,7 +15,7 @@ test("a phone photo over 5MB is compressed and can enter crop and import", async
   await openBlankDesktopImport(world);
   await openQrDialog(world);
   await openPhoneUploadPageFromQr(world);
-  await expect(world.phone.getByTestId("phone-photo-input")).toBeVisible();
+  await expect(world.phone.getByTestId("phone-camera-input")).toBeVisible();
 
   const largeJpeg = await world.phone.evaluate(async () => {
     const canvas = document.createElement("canvas");
@@ -61,16 +61,17 @@ test("a phone photo over 5MB is compressed and can enter crop and import", async
   expect(largeJpeg.byteLength).toBeGreaterThan(5 * 1024 * 1024);
   expect(largeJpeg.byteLength).toBeLessThanOrEqual(10 * 1024 * 1024);
 
-  await world.phone.getByTestId("phone-photo-input").setInputFiles({
+  await world.phone.getByTestId("phone-camera-input").setInputFiles({
     name: "phone-large.jpg",
     mimeType: "image/jpeg",
     buffer: Buffer.from(largeJpeg.base64, "base64"),
   });
   await world.phone.getByRole("button", { name: "傳到電腦" }).click();
-  await expect(world.phone.getByText("已傳到電腦 ✓")).toBeVisible();
-  await expect(world.desktop.getByTestId("phone-received-photo-1")).toBeVisible({
-    timeout: 8_000,
-  });
+  await expect(
+    world.phone.getByText("已傳到電腦 ✓，請回電腦按 🔄 重新整理"),
+  ).toBeVisible();
+  await world.desktop.getByRole("button", { name: "🔄 重新整理" }).click();
+  await expect(world.desktop.getByTestId("phone-received-photo-1")).toBeVisible();
   await world.desktop.getByTestId("phone-received-photo-1").click();
   await expect(
     world.desktop.getByRole("heading", { name: "框選這一題" }),

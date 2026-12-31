@@ -1,21 +1,22 @@
 # Import a problem from a phone
 
-A student on a computer opens a QR session, a phone uploads one or more problem photos, and the computer enters the existing crop flow.
+A student on a computer opens a QR session, a phone uploads one or more problem photos, and the computer fetches them only when the student presses refresh.
 
 ## Sub-features
 
-- `phone-qr` shows a QR code, a 6-character short code, and a 10-minute lifetime.
-- `phone-upload` lets the phone open the camera or pick from the album, then shows `已傳到電腦 ✓`.
-- `phone-receive` polls until photos appear on the computer and the student picks one to crop.
-- `phone-errors` shows Traditional Chinese messages for a wrong short code, a non-image, a file over 10MB, or an expired session.
+- `phone-qr` shows a QR code, a 6-character short code, a 10-minute upload lifetime, and `🔄 重新整理`.
+- `phone-upload` lets the phone open the camera for one photo or pick multiple album photos, then shows `已傳到電腦 ✓，請回電腦按 🔄 重新整理`.
+- `phone-receive` never polls. Pressing `🔄 重新整理` fetches photos uploaded so far and shows them as thumbnails. The button stays disabled for 2 seconds after a press.
+- `phone-close-resume` asks before closing or reopening when unfetched photos remain, and remembers the open session in browser storage.
+- `phone-errors` shows Traditional Chinese messages for a wrong short code, a non-image, a file over 10MB, an expired upload window, or a closed session.
 
 ## How to get to it (user POV)
 
 - Open `/` on a computer.
 - Choose `用手機拍照`.
 - Scan the QR code, or open `/phone-upload` and enter the short code.
-- Send a photo from the phone.
-- On the computer, choose a received photo.
+- Send photos from the phone.
+- On the computer, press `🔄 重新整理`, then choose a received photo.
 
 ## Driving it with Playwright
 
@@ -25,15 +26,19 @@ Preconditions:
 - `TUTOR_TEST_MODE=1`, which selects the in-memory fake relay store.
 - Use two browser contexts: desktop 1280×800 and phone 390×844 with touch.
 
-- **Open QR.** Choose `用手機拍照`. `phone-upload-qr` and a 6-character `phone-upload-short-code` are visible.
-- **Upload from phone.** Open the QR `data-upload-url` on the phone. Set `e2e/fixtures/elementary-worksheet.jpg` on `phone-photo-input`. Choose `傳到電腦`. Confirm `已傳到電腦 ✓`.
-- **Receive on desktop.** Within a few seconds `phone-received-photo-1` appears. A second upload shows `phone-received-photo-2`.
+- **Open QR.** Choose `用手機拍照`. `phone-upload-qr`, a 6-character `phone-upload-short-code`, and `🔄 重新整理` are visible.
+- **Empty refresh.** Press `🔄 重新整理` before any upload. Confirm `還沒收到照片，傳好後再按一次`.
+- **Upload from phone.** Open the QR `data-upload-url` on the phone. Set one photo on `phone-camera-input`, or several on `phone-album-input`. Choose `傳到電腦`. Confirm `已傳到電腦 ✓，請回電腦按 🔄 重新整理`.
+- **Receive on desktop.** Confirm the computer still has no thumbnail. Press `🔄 重新整理`. `phone-received-photo-1` and later photos appear in send order.
 - **Crop.** Choose a received photo. Heading `框選這一題` appears.
-- **Expire.** `POST /api/phone-upload/test/expire` with the session token, reopen the phone upload path, and confirm the expired Traditional Chinese message. Choose `重新產生 QR` and confirm a new short code.
+- **Close prompt.** Upload without refreshing, choose `關閉`, and confirm `還有 N 張照片沒收，要先收嗎？` with `收下來` and `不用，關閉`.
+- **Resume.** Upload without refreshing, reload `/` without `關閉`, choose `用手機拍照`, and confirm `上次還有 N 張照片沒收` with `收下來` and `不要，開新的 QR`.
+- **Expire.** Upload a photo, `POST /api/phone-upload/test/expire` with the session token, reopen the phone upload path, and confirm the expired Traditional Chinese message. Press `🔄 重新整理` on the computer and confirm the earlier photo still appears. Choose `重新產生 QR` and confirm a new short code.
 
 ## Gotchas
 
 - Automated tests must keep `TUTOR_TEST_MODE=1`. Do not point this path at the real Blob store.
-- The phone compresses photos to a JPEG with long side at most 2048px before upload. Originals over 10MB still show `圖片不可超過 10MB`.
-- The computer poll returns photo ids. The computer then fetches each photo as a data URL. Private blob URLs stay on the server.
-- Session QR lifetime is 10 minutes. Cloud photo copies expire after 1 hour. Blob `ttlDays` cannot express 1 hour, so the app deletes photos on dialog close and cleans photos older than 1 hour when a new session starts. Polls expire photos for the current session only. Blob `ttlDays: 1` is only a day-granularity backup.
+- The phone compresses each photo to a JPEG with long side at most 2048px before upload. Originals over 10MB still show `圖片不可超過 10MB`. Album multi-select still uploads one request per photo.
+- The computer never polls. Thumbnails appear only after `🔄 重新整理`, close `收下來`, or resume `收下來`.
+- Session QR lifetime is 10 minutes and only blocks new uploads. Uploaded photos stay fetchable for 1 hour. The app deletes photos on dialog close and sweeps photos or sessions older than 1 hour when a new session starts. Do not set Blob `ttlDays`.
+- Photo keys include upload timestamp and sequence so a prefix `list` returns send order. Session JSON does not keep a per-photo list.
