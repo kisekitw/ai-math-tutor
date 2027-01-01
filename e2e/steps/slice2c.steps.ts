@@ -282,6 +282,7 @@ When("學生框選第二塊區域", async ({ page }) => {
 
 Then("兩塊區域依序上下接成一題", async ({ page }) => {
   const world = getWorld(page);
+  await world.desktop.getByRole("button", { name: "展開題目" }).click();
   const image = world.desktop.getByTestId("problem-image");
   await expect(image).toBeVisible();
   const ratio = await image.evaluate((node) => {
@@ -289,6 +290,7 @@ Then("兩塊區域依序上下接成一題", async ({ page }) => {
     return imageElement.naturalHeight / Math.max(imageElement.naturalWidth, 1);
   });
   expect(ratio).toBeGreaterThan(1.1);
+  await world.desktop.getByRole("button", { name: "收合題目" }).click();
 });
 
 Then("電腦進入這一題的解題畫面", async ({ page }) => {

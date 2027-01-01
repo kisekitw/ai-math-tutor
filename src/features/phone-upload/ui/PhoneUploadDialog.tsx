@@ -111,12 +111,22 @@ async function closeSession(token: string) {
   }).catch(() => undefined);
 }
 
+export type PhoneUploadBatch = {
+  photos: ReceivedPhonePhoto[];
+  sessionToken: string;
+};
+
 export function PhoneUploadDialog({
   onClose,
   onPickPhoto,
+  onAutoSplit,
 }: {
   onClose: () => void;
-  onPickPhoto: (photo: ReceivedPhonePhoto) => void;
+  onPickPhoto: (
+    photo: ReceivedPhonePhoto,
+    batch: PhoneUploadBatch,
+  ) => void;
+  onAutoSplit?: (batch: PhoneUploadBatch) => void;
 }) {
   const [phase, setPhase] = useState<DialogPhase>({ kind: "loading" });
   const [qrSvg, setQrSvg] = useState("");
@@ -224,14 +234,33 @@ export function PhoneUploadDialog({
     onClose();
   }
 
+  async function preparedBatch(
+    session: CreatedSessionResponse,
+  ): Promise<PhoneUploadBatch> {
+    const prepared = [];
+    for (const photo of photos) {
+      const next = await prepareReceivedPhonePhoto(photo);
+      prepared.push({ ...photo, ...next });
+    }
+    return { photos: prepared, sessionToken: session.token };
+  }
+
   async function pickPhoto(
     session: CreatedSessionResponse,
     photo: ReceivedPhonePhoto,
   ) {
-    await closeSession(session.token);
-    clearRememberedPhoneUploadSession();
-    const prepared = await prepareReceivedPhonePhoto(photo);
-    onPickPhoto({ ...photo, ...prepared });
+    const batch = await preparedBatch(session);
+    const selected =
+      batch.photos.find((item) => item.id === photo.id) ?? batch.photos[0];
+    if (!selected) {
+      return;
+    }
+    onPickPhoto(selected, batch);
+  }
+
+  async function autoSplit(session: CreatedSessionResponse) {
+    const batch = await preparedBatch(session);
+    onAutoSplit?.(batch);
   }
 
   const session =
@@ -318,6 +347,27 @@ export function PhoneUploadDialog({
               <p className="mt-4 text-sm text-[var(--ink-soft)]">正在產生 QR 碼…</p>
             )}
             {photos.length > 0 ? (
+              <>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] px-4"
+                  onClick={() =>
+                    session && photos[0]
+                      ? void pickPhoto(session, photos[0])
+                      : undefined
+                  }
+                >
+                  自己框題
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-[6px] bg-[var(--accent)] px-4 text-white"
+                  onClick={() => (session ? void autoSplit(session) : undefined)}
+                >
+                  全部自動拆成單題
+                </button>
+              </div>
               <ul className="mt-4 grid grid-cols-2 gap-3">
                 {photos.map((photo, index) => (
                   <li key={photo.id}>
@@ -339,6 +389,7 @@ export function PhoneUploadDialog({
                   </li>
                 ))}
               </ul>
+              </>
             ) : (
               <p className="mt-4 text-center text-sm text-[var(--ink-soft)]">
                 {emptyMessage ?? "傳好照片後，按重新整理收取。"}

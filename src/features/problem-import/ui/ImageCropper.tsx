@@ -45,6 +45,12 @@ export function ImageCropper({
   onConfirm,
   onUseFullImage,
   onCancel,
+  batchPhotos,
+  selectedPhotoIndex,
+  pendingRegionCount,
+  onSelectPhoto,
+  onContinueCrop,
+  onFinishJoined,
 }: {
   imageDataUrl: string;
   cropRect: CropRect;
@@ -54,6 +60,12 @@ export function ImageCropper({
   onConfirm: () => void;
   onUseFullImage: () => void;
   onCancel: () => void;
+  batchPhotos?: Array<{ id: string; imageDataUrl: string }>;
+  selectedPhotoIndex?: number;
+  pendingRegionCount?: number;
+  onSelectPhoto?: (index: number) => void;
+  onContinueCrop?: () => void;
+  onFinishJoined?: () => void;
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -140,6 +152,35 @@ export function ImageCropper({
           })}
         </div>
 
+        {batchPhotos && batchPhotos.length > 1 ? (
+          <div
+            className="flex flex-wrap gap-2"
+            data-testid="crop-photo-switcher"
+          >
+            {batchPhotos.map((photo, index) => (
+              <button
+                key={photo.id}
+                type="button"
+                data-testid={`crop-photo-${index + 1}`}
+                aria-pressed={selectedPhotoIndex === index}
+                onClick={() => onSelectPhoto?.(index)}
+                className={`overflow-hidden rounded-[6px] border ${
+                  selectedPhotoIndex === index
+                    ? "border-[var(--accent)]"
+                    : "border-[var(--border)]"
+                }`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={photo.imageDataUrl}
+                  alt={`框選照片 ${index + 1}`}
+                  className="h-16 w-16 object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6">
           <div
             ref={stageRef}
@@ -206,6 +247,24 @@ export function ImageCropper({
           >
             框選這題並開始
           </button>
+          {onContinueCrop ? (
+            <button
+              type="button"
+              onClick={onContinueCrop}
+              className="inline-flex min-h-11 items-center justify-center rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-4"
+            >
+              ➕ 接續框選
+            </button>
+          ) : null}
+          {onFinishJoined && (pendingRegionCount ?? 0) > 0 ? (
+            <button
+              type="button"
+              onClick={onFinishJoined}
+              className="inline-flex min-h-11 items-center justify-center rounded-[6px] bg-[var(--accent)] px-4 text-white"
+            >
+              完成
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onUseFullImage}
