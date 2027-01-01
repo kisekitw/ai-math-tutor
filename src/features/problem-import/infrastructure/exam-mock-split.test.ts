@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { mockSplitExamBatch } from "./exam-mock-split";
-import type { BatchPhoto } from "./split";
+import type { BatchPhoto } from "../domain/split";
 
 function pngWithSize(width: number, height: number): string {
   const bytes = Buffer.alloc(24, 0);

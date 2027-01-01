@@ -264,6 +264,15 @@ describe("workspaceReducer", () => {
       session: sessionFrom("session-1", problem),
     });
     expect(
+      workspaceReducer(ready, {
+        type: "session_problem_updated",
+        sessionId: "session-1",
+        problem: secondProblem,
+      }),
+    ).toMatchObject({
+      sessions: [{ id: "session-1", problem: secondProblem }],
+    });
+    expect(
       workspaceReducer(ready, { type: "crop_rect_changed", cropRect: { x: 0, y: 0, width: 1, height: 1 } }),
     ).toBe(ready);
     const pending = workspaceReducer(ready, { type: "request_started" });

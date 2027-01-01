@@ -1,6 +1,6 @@
 import { readRasterSize } from "./raster-size";
-import type { BatchPhoto, ProblemRegion, SplitProblem } from "./split";
-import { orderPhotosForReading, sortProblemsByQuestionNumber } from "./split";
+import type { BatchPhoto, ProblemRegion, SplitProblem } from "../domain/split";
+import { sortProblemsByQuestionNumber } from "../domain/split";
 
 const PAGE4_WIDTH = 800;
 const PAGE5_WIDTH = 820;
@@ -15,19 +15,6 @@ export function mockSplitExamBatch(photos: BatchPhoto[]): SplitProblem[] | null 
   if (!page4 && !page5) {
     return null;
   }
-
-  const ordered = orderPhotosForReading(
-    photos.map((photo) => ({
-      ...photo,
-      pageNumber:
-        classifyExamPhoto(photo) === "page4"
-          ? 4
-          : classifyExamPhoto(photo) === "page5"
-            ? 5
-            : photo.pageNumber,
-    })),
-  );
-  void ordered;
 
   const problems: SplitProblem[] = [];
   if (page4) {
