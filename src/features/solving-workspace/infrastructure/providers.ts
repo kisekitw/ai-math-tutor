@@ -495,6 +495,7 @@ export class AnthropicTutorProvider implements TutorProvider {
         mimeType: photo.mimeType,
         dataUrl: photo.imageDataUrl,
       })),
+      maxTokens: 8192,
     });
     const parsed = parseSplitProblemsResponse(
       attachPhotoIds(raw, request.photos),
@@ -750,6 +751,7 @@ type ChatJsonInput = {
   systemPrompt: string;
   userPrompt: string;
   images: ProviderImage[];
+  maxTokens?: number;
 };
 
 async function generateOpenAIJson(input: ChatJsonInput): Promise<unknown> {
@@ -823,7 +825,7 @@ async function generateAnthropicJson(input: ChatJsonInput): Promise<unknown> {
     },
     body: JSON.stringify({
       model: input.model,
-      max_tokens: 2048,
+      max_tokens: input.maxTokens ?? 2048,
       system: input.systemPrompt,
       messages: [{ role: "user", content }],
     }),
@@ -978,9 +980,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 const SPLIT_SYSTEM_PROMPT = `你是考卷拆題助手。請閱讀全部頁面照片，依頁碼與題號拆成單題。
 先排頁序，再由左欄上到下、右欄上到下，然後下一頁。
 跨欄或跨頁的同一題必須合成一題，regions 依閱讀順序列出每一塊。
-若題目看起來被切斷且後續還沒拍到，completeness 設為 missing-continuation。
+若題目看起來被切斷且後續還沒拍到，completeness 設為 missing-continuation，否則設為 complete。
 輸出 JSON：{"problems":[{"id":"q35","questionNumber":35,"extractedText":"...","completeness":"complete","regions":[{"photoIndex":0,"rect":{"x":0,"y":0,"width":1,"height":1}}]}]}
-photoIndex 是輸入照片的順序，從 0 開始。不要解題。`;
+photoIndex 是輸入照片的順序，從 0 開始。rect 用 0 到 1 的相對座標。不要解題。`;
 
 const SPLIT_SCHEMA = {
   type: "OBJECT",
@@ -993,7 +995,10 @@ const SPLIT_SCHEMA = {
           id: { type: "STRING" },
           questionNumber: { type: "NUMBER" },
           extractedText: { type: "STRING" },
-          completeness: { type: "STRING" },
+          completeness: {
+            type: "STRING",
+            enum: ["complete", "missing-continuation"],
+          },
           regions: {
             type: "ARRAY",
             items: {
@@ -1008,11 +1013,19 @@ const SPLIT_SCHEMA = {
                     width: { type: "NUMBER" },
                     height: { type: "NUMBER" },
                   },
+                  required: ["x", "y", "width", "height"],
                 },
               },
+              required: ["photoIndex", "rect"],
             },
           },
         },
+        required: [
+          "questionNumber",
+          "extractedText",
+          "completeness",
+          "regions",
+        ],
       },
     },
   },
@@ -1044,11 +1057,14 @@ function attachPhotoIds(
           if (typeof region.photoId === "string") {
             return region;
           }
-          const photoIndex =
-            typeof region.photoIndex === "number" ? region.photoIndex : 0;
+          const photoIndex = region.photoIndex;
+          const photoId =
+            typeof photoIndex === "number" && Number.isInteger(photoIndex)
+              ? (photos[photoIndex]?.id ?? "")
+              : "";
           return {
             ...region,
-            photoId: photos[photoIndex]?.id ?? photos[0]?.id ?? "",
+            photoId,
           };
         }),
       };

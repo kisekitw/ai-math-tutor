@@ -105,6 +105,17 @@ describe("split domain", () => {
     expect(mergeProblemWithPrevious(problems, 2)).toBe(problems);
   });
 
+  test("does not duplicate identical extracted text when merging", () => {
+    const merged = mergeProblemWithPrevious(
+      [
+        problem("q35", 35, 1, "complete", "35. 如下圖"),
+        problem("fig", null, 1, "complete", "35. 如下圖"),
+      ],
+      1,
+    );
+    expect(merged[0]?.extractedText).toBe("35. 如下圖");
+  });
+
   test("drops blank extracted text when merging", () => {
     const merged = mergeProblemWithPrevious(
       [problem("q35", 35, 1, "complete", "  "), problem("fig", 36, 1, "complete", "圖")],
@@ -120,7 +131,9 @@ describe("split domain", () => {
     expect(split[1]?.id).toBe("q35-b");
     expect(split[0]?.regions).toHaveLength(1);
     expect(split[1]?.regions).toHaveLength(1);
-    expect(split[1]?.questionNumber).toBe(36);
+    expect(split[1]?.questionNumber).toBeNull();
+    expect(split[0]?.extractedText).toBe("q35");
+    expect(split[1]?.extractedText).toBe("");
   });
 
   test("keeps a null question number when splitting", () => {

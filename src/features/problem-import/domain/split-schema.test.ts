@@ -118,6 +118,35 @@ describe("parseSplitProblemsResponse", () => {
     });
   });
 
+  test("sorts parsed problems by question number", () => {
+    const parsed = parseSplitProblemsResponse(
+      {
+        problems: [
+          {
+            id: "q39",
+            questionNumber: 39,
+            regions: [
+              { photoId: "p1", rect: { x: 0, y: 0, width: 1, height: 1 } },
+            ],
+          },
+          {
+            id: "q35",
+            questionNumber: 35,
+            regions: [
+              { photoId: "p1", rect: { x: 0, y: 0, width: 1, height: 1 } },
+            ],
+          },
+        ],
+      },
+      [batchPhoto],
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) {
+      return;
+    }
+    expect(parsed.value.map((problem) => problem.id)).toEqual(["q35", "q39"]);
+  });
+
   test("fills defaults for missing id, number, text, and completeness", () => {
     const parsed = parseSplitProblemsResponse(
       {

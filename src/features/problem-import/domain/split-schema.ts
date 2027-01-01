@@ -5,7 +5,11 @@ import {
 } from "@/features/shared/domain";
 import type { CropRect, ImageMimeType, ParseResult } from "@/features/shared/domain";
 import { clampCropRect } from "./crop";
-import type { BatchPhoto, SplitProblem } from "./split";
+import {
+  sortProblemsByQuestionNumber,
+  type BatchPhoto,
+  type SplitProblem,
+} from "./split";
 
 export type SplitProblemsRequest = {
   photos: BatchPhoto[];
@@ -96,7 +100,7 @@ export function parseSplitProblemsResponse(
         typeof item.extractedText === "string" ? item.extractedText.trim() : "",
     });
   }
-  return { ok: true, value: problems };
+  return { ok: true, value: sortProblemsByQuestionNumber(problems) };
 }
 
 function isCropRect(value: unknown): value is CropRect {

@@ -140,6 +140,25 @@ describe("MockTutorProvider", () => {
     });
     expect(guidance.suggestedOutcome).toBe("correct");
   });
+
+  test("falls back to one problem per photo when fixture sizes are absent", async () => {
+    const provider = new MockTutorProvider();
+    const problems = await provider.splitProblems({
+      photos: [
+        {
+          id: "ordinary",
+          mimeType: "image/png",
+          imageDataUrl:
+            "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+          uploadIndex: 0,
+          pageNumber: null,
+        },
+      ],
+    });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]?.id).toBe("photo-ordinary");
+    expect(problems[0]?.questionNumber).toBe(1);
+  });
 });
 
 describe("listAvailableModels", () => {
@@ -754,5 +773,153 @@ describe("GeminiTutorProvider", () => {
       instantRetryProvider(DEFAULT_GEMINI_MODEL).importProblem(importRequest),
     ).rejects.toThrow("家教服務暫時無法使用，請稍後再試（狀態碼 503）。");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("splits a batch through Gemini vision instead of fixture image sizes", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      problems: [
+                        {
+                          id: "q39",
+                          questionNumber: 39,
+                          extractedText: "39. 右欄下一題",
+                          completeness: "complete",
+                          regions: [
+                            {
+                              photoIndex: 1,
+                              rect: { x: 0.52, y: 0.38, width: 0.42, height: 0.12 },
+                            },
+                          ],
+                        },
+                        {
+                          id: "q35",
+                          questionNumber: 35,
+                          extractedText:
+                            "35. 如下圖，鋪色部分的周長大約是多少公分？",
+                          completeness: "missing-continuation",
+                          regions: [
+                            {
+                              photoIndex: 0,
+                              rect: { x: 0.05, y: 0.82, width: 0.9, height: 0.14 },
+                            },
+                          ],
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const resolved = resolveTutorProvider({
+      NODE_ENV: "test",
+      GEMINI_API_KEY: TEST_API_KEY,
+    });
+    expect(resolved.ok).toBe(true);
+    if (!resolved.ok) {
+      return;
+    }
+
+    const problems = await resolved.provider.splitProblems({
+      photos: [
+        {
+          id: "page-a",
+          mimeType: "image/png",
+          imageDataUrl: "data:image/png;base64,aaa",
+          uploadIndex: 0,
+          pageNumber: null,
+        },
+        {
+          id: "page-b",
+          mimeType: "image/png",
+          imageDataUrl: "data:image/png;base64,bbb",
+          uploadIndex: 1,
+          pageNumber: null,
+        },
+      ],
+    });
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(
+      "generativelanguage.googleapis.com",
+    );
+    const body = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      contents?: Array<{
+        parts?: Array<{ text?: string; inlineData?: { data?: string } }>;
+      }>;
+      generationConfig?: { responseSchema?: { required?: string[] } };
+    };
+    const parts = body.contents?.[0]?.parts ?? [];
+    expect(parts.filter((part) => part.inlineData).map((part) => part.inlineData?.data)).toEqual([
+      "aaa",
+      "bbb",
+    ]);
+    expect(body.generationConfig?.responseSchema?.required).toEqual(["problems"]);
+    expect(problems.map((problem) => problem.questionNumber)).toEqual([35, 39]);
+    expect(problems[0]?.regions[0]?.photoId).toBe("page-a");
+    expect(problems[0]?.completeness).toBe("missing-continuation");
+    expect(problems[1]?.regions[0]?.photoId).toBe("page-b");
+  });
+
+  test("rejects a Gemini split region whose photoIndex is missing", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      problems: [
+                        {
+                          id: "q35",
+                          questionNumber: 35,
+                          extractedText: "35.",
+                          completeness: "complete",
+                          regions: [
+                            {
+                              rect: { x: 0, y: 0, width: 1, height: 1 },
+                            },
+                          ],
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      instantRetryProvider().splitProblems({
+        photos: [
+          {
+            id: "page-a",
+            mimeType: "image/png",
+            imageDataUrl: "data:image/png;base64,aaa",
+            uploadIndex: 0,
+            pageNumber: null,
+          },
+        ],
+      }),
+    ).rejects.toThrow("家教回覆格式不正確，請再試一次。");
   });
 });

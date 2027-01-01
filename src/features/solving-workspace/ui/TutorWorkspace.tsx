@@ -349,6 +349,7 @@ export function TutorWorkspace() {
     imageDataUrl: string,
     mimeType: ImageMimeType,
     sourceKind: ProblemSourceKind,
+    extractedTextOverride?: string,
   ) {
     dispatch({ type: "import_started", previewUrl: imageDataUrl, sourceKind });
 
@@ -375,17 +376,21 @@ export function TutorWorkspace() {
         dispatch({ type: "import_failed", error: problem.error });
         return;
       }
+      const importedProblem =
+        extractedTextOverride && extractedTextOverride.trim().length > 0
+          ? { ...problem.value, extractedText: extractedTextOverride.trim() }
+          : problem.value;
       const now = new Date().toISOString();
       const greetingTurn: TutorTurn = {
         id: crypto.randomUUID(),
         role: "tutor",
-        text: getPersonaOpeningGreeting(settings.persona, problem.value.topic),
+        text: getPersonaOpeningGreeting(settings.persona, importedProblem.topic),
         createdAt: now,
       };
       const nextSession: SavedProblemSession = {
         id: crypto.randomUUID(),
         sourceKind,
-        problem: problem.value,
+        problem: importedProblem,
         turns: [greetingTurn],
         outcome: "in_progress",
         createdAt: now,
@@ -482,7 +487,12 @@ export function TutorWorkspace() {
     setActiveQuestionNumber(problem.questionNumber);
     setActiveSplitProblemId(problem.id);
     setActiveProblemIncomplete(problem.completeness === "missing-continuation");
-    await importPreparedImage(image.imageDataUrl, image.mimeType, "exam");
+    await importPreparedImage(
+      image.imageDataUrl,
+      image.mimeType,
+      "exam",
+      problem.extractedText,
+    );
   }
 
   async function finishJoinedCrop() {

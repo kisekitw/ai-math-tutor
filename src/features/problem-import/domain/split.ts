@@ -79,9 +79,7 @@ export function mergeProblemWithPrevious(
       current.completeness === "missing-continuation"
         ? "missing-continuation"
         : "complete",
-    extractedText: [previous.extractedText, current.extractedText]
-      .filter((text) => text.trim().length > 0)
-      .join("\n"),
+    extractedText: joinExtractedText(previous.extractedText, current.extractedText),
   };
   return [...problems.slice(0, index - 1), merged, ...problems.slice(index + 1)];
 }
@@ -103,10 +101,9 @@ export function splitProblemAt(
   const second: SplitProblem = {
     ...current,
     id: `${current.id}-b`,
-    questionNumber:
-      current.questionNumber === null ? null : current.questionNumber + 1,
+    questionNumber: null,
     regions: current.regions.slice(midpoint),
-    extractedText: current.extractedText,
+    extractedText: "",
   };
   return [
     ...problems.slice(0, index),
@@ -184,6 +181,13 @@ export function fallbackSplitFromPhotos(photos: BatchPhoto[]): SplitProblem[] {
       extractedText: "",
     })),
   );
+}
+
+function joinExtractedText(left: string, right: string): string {
+  const parts = [left, right]
+    .map((text) => text.trim())
+    .filter((text) => text.length > 0);
+  return [...new Set(parts)].join("\n");
 }
 
 function regionKey(region: ProblemRegion): string {
