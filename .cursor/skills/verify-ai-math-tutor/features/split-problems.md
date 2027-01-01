@@ -25,7 +25,7 @@ Preconditions:
 - App is healthy at `http://127.0.0.1:3000`.
 - `TUTOR_TEST_MODE=1`.
 - Use two browser contexts: desktop 1280×800 and phone 390×844 with touch.
-- Exam pages are the Slice 2C fixture photos that reproduce Q35 across pages and Q38 across columns.
+- Exam pages are `e2e/fixtures/exam-page4.jpg` and `e2e/fixtures/exam-page5.jpg`, the real worksheet photos for questions 28-35 and 36-40.
 
 - **See the choice.** Upload page 5 then page 4, refresh, and confirm `自己框題` and `全部自動拆成單題`.
 - **Auto split.** Choose `全部自動拆成單題`. The list includes Q35, Q38, and Q39. Q35 shows the page 4 sentence and the page 5 figure. Q38 shows `相差多少平方公` and `分？`.
@@ -36,7 +36,7 @@ Preconditions:
 
 ## Gotchas
 
-- Real user exam photos are not in the repo. Tests draw fixture pages that copy the Q35 and Q38 layout.
-- Phone upload compresses photos to JPEG. Mock split recognizes the fixture pages by size.
+- The repo stores the real page 1-5 worksheet photos under `e2e/fixtures/exam-page1.jpg` through `exam-page5.jpg`.
+- Phone upload compresses photos to JPEG. The test-mode mock recognizes those real pages by original or compressed size. Production split uses the configured vision model.
 - Choosing a photo must not close the upload session. Photos are deleted only on `關閉` or after 1 hour.
 - A single-problem file upload still goes straight to `框選這一題`.

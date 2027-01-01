@@ -2,8 +2,14 @@ import { readRasterSize } from "./raster-size";
 import type { BatchPhoto, ProblemRegion, SplitProblem } from "../domain/split";
 import { sortProblemsByQuestionNumber } from "../domain/split";
 
-const PAGE4_WIDTH = 800;
-const PAGE5_WIDTH = 820;
+const PAGE4_SIZES = [
+  { width: 1991, height: 2732 },
+  { width: 1493, height: 2048 },
+];
+const PAGE5_SIZES = [
+  { width: 2001, height: 2827 },
+  { width: 1450, height: 2048 },
+];
 
 export function mockSplitExamBatch(photos: BatchPhoto[]): SplitProblem[] | null {
   const classified = photos.map((photo) => ({
@@ -22,20 +28,21 @@ export function mockSplitExamBatch(photos: BatchPhoto[]): SplitProblem[] | null 
       id: "q34",
       questionNumber: 34,
       regions: [
-        region(page4.id, { x: 0.05, y: 0.08, width: 0.9, height: 0.12 }),
+        region(page4.id, { x: 0.5, y: 0.68, width: 0.48, height: 0.18 }),
       ],
       completeness: "complete",
-      extractedText: "34. 上一題",
+      extractedText:
+        "34. 國文的腳踏車輪子半徑為 30 公分，他從家門口騎到學校要花 5 分鐘。每分鐘輪子轉 40 圈，國文家到學校的距離大約是多少公尺？",
     });
     problems.push({
       id: "q35",
       questionNumber: 35,
       regions: page5
         ? [
-            region(page4.id, { x: 0.05, y: 0.82, width: 0.9, height: 0.14 }),
-            region(page5.id, { x: 0.0488, y: 0.07, width: 0.9024, height: 0.18 }),
+            region(page4.id, { x: 0.5, y: 0.87, width: 0.48, height: 0.11 }),
+            region(page5.id, { x: 0.02, y: 0.01, width: 0.48, height: 0.23 }),
           ]
-        : [region(page4.id, { x: 0.05, y: 0.82, width: 0.9, height: 0.14 })],
+        : [region(page4.id, { x: 0.5, y: 0.87, width: 0.48, height: 0.11 })],
       completeness: page5 ? "complete" : "missing-continuation",
       extractedText: "35. 如下圖，鋪色部分的周長大約是多少公分？",
     });
@@ -45,20 +52,22 @@ export function mockSplitExamBatch(photos: BatchPhoto[]): SplitProblem[] | null 
       id: "q38",
       questionNumber: 38,
       regions: [
-        region(page5.id, { x: 0.0488, y: 0.82, width: 0.4268, height: 0.14 }),
-        region(page5.id, { x: 0.5244, y: 0.28, width: 0.4268, height: 0.08 }),
+        region(page5.id, { x: 0.02, y: 0.85, width: 0.48, height: 0.13 }),
+        region(page5.id, { x: 0.5, y: 0.07, width: 0.22, height: 0.05 }),
       ],
       completeness: "complete",
-      extractedText: "38. 兩圖面積相差多少平方公分？",
+      extractedText:
+        "38. 有兩條長 125.6 公分的繩子，分別圍成一個正方形和一個圓形，這兩個圖形的面積大約相差多少平方公分？",
     });
     problems.push({
       id: "q39",
       questionNumber: 39,
       regions: [
-        region(page5.id, { x: 0.5244, y: 0.38, width: 0.4268, height: 0.12 }),
+        region(page5.id, { x: 0.5, y: 0.14, width: 0.48, height: 0.22 }),
       ],
       completeness: "complete",
-      extractedText: "39. 右欄下一題",
+      extractedText:
+        "39. 如下圖，ABCD 是正方形，鋪色部分的面積大約是多少平方公分？",
     });
   }
   return sortProblemsByQuestionNumber(problems);
@@ -69,13 +78,24 @@ function classifyExamPhoto(photo: BatchPhoto): "page4" | "page5" | "other" {
   if (!size) {
     return "other";
   }
-  if (Math.abs(size.width - PAGE4_WIDTH) <= 8 && size.height >= 900) {
+  if (matchesAnySize(size, PAGE4_SIZES)) {
     return "page4";
   }
-  if (Math.abs(size.width - PAGE5_WIDTH) <= 8 && size.height >= 900) {
+  if (matchesAnySize(size, PAGE5_SIZES)) {
     return "page5";
   }
   return "other";
+}
+
+function matchesAnySize(
+  size: { width: number; height: number },
+  expected: Array<{ width: number; height: number }>,
+): boolean {
+  return expected.some(
+    (candidate) =>
+      Math.abs(size.width - candidate.width) <= 24 &&
+      Math.abs(size.height - candidate.height) <= 24,
+  );
 }
 
 function region(

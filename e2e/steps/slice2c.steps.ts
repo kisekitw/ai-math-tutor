@@ -2,8 +2,9 @@ import { expect } from "@playwright/test";
 import { createBdd } from "playwright-bdd";
 import {
   examPageFile,
-  imageContainsMarker,
-  MARKER,
+  imageHasInk,
+  imageHasShadedFigure,
+  imageLooksLikeQuestion39Figure,
   MISSING_FIGURE_MARK,
   Q35_TEXT,
   Q38_LEFT_TEXT,
@@ -121,17 +122,13 @@ Then("第 35 題圖片包含 {string}", async ({ page }, text: string) => {
   await expect(image).toBeVisible();
   await expect(splitProblem(page, 35)).toContainText(text);
   expect(text).toBe(Q35_TEXT);
-  expect(await imageContainsMarker(getWorld(page).desktop, image, MARKER.q35Text)).toBe(
-    true,
-  );
+  expect(await imageHasInk(getWorld(page).desktop, image)).toBe(true);
 });
 
 Then("第 35 題圖片包含第 5 頁上方沒有題號的圖", async ({ page }) => {
   const image = splitProblemImage(page, 35);
   await expect(image).toBeVisible();
-  expect(
-    await imageContainsMarker(getWorld(page).desktop, image, MARKER.q35Figure),
-  ).toBe(true);
+  expect(await imageHasShadedFigure(getWorld(page).desktop, image)).toBe(true);
 });
 
 Then("第 38 題圖片包含 {string}", async ({ page }, text: string) => {
@@ -139,16 +136,15 @@ Then("第 38 題圖片包含 {string}", async ({ page }, text: string) => {
   await expect(image).toBeVisible();
   await expect(splitProblem(page, 38)).toContainText(text);
   expect([Q38_LEFT_TEXT, Q38_RIGHT_TEXT]).toContain(text);
-  const marker = text === Q38_RIGHT_TEXT ? MARKER.q38Right : MARKER.q38Left;
-  expect(await imageContainsMarker(getWorld(page).desktop, image, marker)).toBe(true);
+  expect(await imageHasInk(getWorld(page).desktop, image)).toBe(true);
 });
 
 Then("第 38 題圖片不包含第 39 題", async ({ page }) => {
   const image = splitProblemImage(page, 38);
   await expect(image).toBeVisible();
-  expect(
-    await imageContainsMarker(getWorld(page).desktop, image, MARKER.q39),
-  ).toBe(false);
+  expect(await imageLooksLikeQuestion39Figure(getWorld(page).desktop, image)).toBe(
+    false,
+  );
 });
 
 When("學生選擇第 {int} 題開始", async ({ page }, number: number) => {
@@ -349,9 +345,7 @@ Then("第 35 題圖片補上第 5 頁上方沒有題號的圖", async ({ page })
   await world.desktop.getByRole("button", { name: "展開題目" }).click();
   const image = world.desktop.getByTestId("problem-image");
   await expect(image).toBeVisible();
-  expect(
-    await imageContainsMarker(world.desktop, image, MARKER.q35Figure),
-  ).toBe(true);
+  expect(await imageHasShadedFigure(world.desktop, image)).toBe(true);
 });
 
 Then("第 35 題不再標示 {string}", async ({ page }, mark: string) => {
