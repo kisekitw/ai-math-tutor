@@ -10,7 +10,16 @@ import {
   isOffTopicStudentText,
   studentGaveUp,
 } from "../domain/prompts";
-import { parseImportedProblem } from "@/features/problem-import/server";
+import {
+  fallbackSplitFromPhotos,
+  mockSplitExamBatch,
+  parseImportedProblem,
+  parseSplitProblemsResponse,
+} from "@/features/problem-import/server";
+import type {
+  SplitProblem,
+  SplitProblemsRequest,
+} from "@/features/problem-import/server";
 import { DEFAULT_TUTOR_SETTINGS } from "@/features/tutor-settings";
 import {
   MODEL_RESPONSE_MESSAGE,
@@ -160,6 +169,13 @@ export class MockTutorProvider implements TutorProvider {
       extractedText: "解方程式：2x + 3 = 11。請寫出計算過程。",
       topic: "一元一次方程式",
     };
+  }
+
+  async splitProblems(request: SplitProblemsRequest): Promise<SplitProblem[]> {
+    return (
+      mockSplitExamBatch(request.photos) ??
+      fallbackSplitFromPhotos(request.photos)
+    );
   }
 
   async guide(request: GuideRequest): Promise<SocraticGuidance> {
@@ -324,6 +340,31 @@ export class GeminiTutorProvider implements TutorProvider {
     return parsed.value;
   }
 
+  async splitProblems(request: SplitProblemsRequest): Promise<SplitProblem[]> {
+    const raw = await generateGeminiJson({
+      apiKey: this.apiKey,
+      model: this.model,
+      fallbackModel: this.fallbackModel,
+      retryBackoffMs: this.retryBackoffMs,
+      sleep: this.sleep,
+      systemPrompt: SPLIT_SYSTEM_PROMPT,
+      userPrompt: buildSplitUserPrompt(request.photos.length),
+      images: request.photos.map((photo) => ({
+        mimeType: photo.mimeType,
+        dataUrl: photo.imageDataUrl,
+      })),
+      schema: SPLIT_SCHEMA,
+    });
+    const parsed = parseSplitProblemsResponse(
+      attachPhotoIds(raw, request.photos),
+      request.photos,
+    );
+    if (!parsed.ok) {
+      throw new Error(parsed.error);
+    }
+    return parsed.value;
+  }
+
   async guide(request: GuideRequest): Promise<SocraticGuidance> {
     const images = guideRequestImages(request);
 
@@ -383,6 +424,27 @@ export class OpenAITutorProvider implements TutorProvider {
     return parsed.value;
   }
 
+  async splitProblems(request: SplitProblemsRequest): Promise<SplitProblem[]> {
+    const raw = await generateOpenAIJson({
+      apiKey: this.apiKey,
+      model: this.model,
+      systemPrompt: SPLIT_SYSTEM_PROMPT,
+      userPrompt: buildSplitUserPrompt(request.photos.length),
+      images: request.photos.map((photo) => ({
+        mimeType: photo.mimeType,
+        dataUrl: photo.imageDataUrl,
+      })),
+    });
+    const parsed = parseSplitProblemsResponse(
+      attachPhotoIds(raw, request.photos),
+      request.photos,
+    );
+    if (!parsed.ok) {
+      throw new Error(parsed.error);
+    }
+    return parsed.value;
+  }
+
   async guide(request: GuideRequest): Promise<SocraticGuidance> {
     const images = guideRequestImages(request);
     const gaveUp = studentGaveUp(request.studentText);
@@ -417,6 +479,28 @@ export class AnthropicTutorProvider implements TutorProvider {
       images: [{ mimeType: request.mimeType, dataUrl: request.imageDataUrl }],
     });
     const parsed = parseImportedProblem(raw, request);
+    if (!parsed.ok) {
+      throw new Error(parsed.error);
+    }
+    return parsed.value;
+  }
+
+  async splitProblems(request: SplitProblemsRequest): Promise<SplitProblem[]> {
+    const raw = await generateAnthropicJson({
+      apiKey: this.apiKey,
+      model: this.model,
+      systemPrompt: SPLIT_SYSTEM_PROMPT,
+      userPrompt: buildSplitUserPrompt(request.photos.length),
+      images: request.photos.map((photo) => ({
+        mimeType: photo.mimeType,
+        dataUrl: photo.imageDataUrl,
+      })),
+      maxTokens: 8192,
+    });
+    const parsed = parseSplitProblemsResponse(
+      attachPhotoIds(raw, request.photos),
+      request.photos,
+    );
     if (!parsed.ok) {
       throw new Error(parsed.error);
     }
@@ -667,6 +751,7 @@ type ChatJsonInput = {
   systemPrompt: string;
   userPrompt: string;
   images: ProviderImage[];
+  maxTokens?: number;
 };
 
 async function generateOpenAIJson(input: ChatJsonInput): Promise<unknown> {
@@ -740,7 +825,7 @@ async function generateAnthropicJson(input: ChatJsonInput): Promise<unknown> {
     },
     body: JSON.stringify({
       model: input.model,
-      max_tokens: 2048,
+      max_tokens: input.maxTokens ?? 2048,
       system: input.systemPrompt,
       messages: [{ role: "user", content }],
     }),
@@ -890,4 +975,99 @@ function mimeTypeFromDataUrl(dataUrl: string): ImageMimeType {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+const SPLIT_SYSTEM_PROMPT = `你是考卷拆題助手。請閱讀全部頁面照片，依頁碼與題號拆成單題。
+先排頁序，再由左欄上到下、右欄上到下，然後下一頁。
+跨欄或跨頁的同一題必須合成一題，regions 依閱讀順序列出每一塊。
+若題目看起來被切斷且後續還沒拍到，completeness 設為 missing-continuation，否則設為 complete。
+輸出 JSON：{"problems":[{"id":"q35","questionNumber":35,"extractedText":"...","completeness":"complete","regions":[{"photoIndex":0,"rect":{"x":0,"y":0,"width":1,"height":1}}]}]}
+photoIndex 是輸入照片的順序，從 0 開始。rect 用 0 到 1 的相對座標。不要解題。`;
+
+const SPLIT_SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    problems: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          id: { type: "STRING" },
+          questionNumber: { type: "NUMBER" },
+          extractedText: { type: "STRING" },
+          completeness: {
+            type: "STRING",
+            enum: ["complete", "missing-continuation"],
+          },
+          regions: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                photoIndex: { type: "NUMBER" },
+                rect: {
+                  type: "OBJECT",
+                  properties: {
+                    x: { type: "NUMBER" },
+                    y: { type: "NUMBER" },
+                    width: { type: "NUMBER" },
+                    height: { type: "NUMBER" },
+                  },
+                  required: ["x", "y", "width", "height"],
+                },
+              },
+              required: ["photoIndex", "rect"],
+            },
+          },
+        },
+        required: [
+          "questionNumber",
+          "extractedText",
+          "completeness",
+          "regions",
+        ],
+      },
+    },
+  },
+  required: ["problems"],
+};
+
+function buildSplitUserPrompt(photoCount: number): string {
+  return `這裡有 ${photoCount} 張考卷照片，請拆成單題並標出每一塊的位置。`;
+}
+
+function attachPhotoIds(
+  raw: unknown,
+  photos: SplitProblemsRequest["photos"],
+): unknown {
+  if (!isRecord(raw) || !Array.isArray(raw.problems)) {
+    return raw;
+  }
+  return {
+    problems: raw.problems.map((problem) => {
+      if (!isRecord(problem) || !Array.isArray(problem.regions)) {
+        return problem;
+      }
+      return {
+        ...problem,
+        regions: problem.regions.map((region) => {
+          if (!isRecord(region)) {
+            return region;
+          }
+          if (typeof region.photoId === "string") {
+            return region;
+          }
+          const photoIndex = region.photoIndex;
+          const photoId =
+            typeof photoIndex === "number" && Number.isInteger(photoIndex)
+              ? (photos[photoIndex]?.id ?? "")
+              : "";
+          return {
+            ...region,
+            photoId,
+          };
+        }),
+      };
+    }),
+  };
 }

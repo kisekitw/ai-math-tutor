@@ -1,5 +1,6 @@
 export {
   PhoneUploadDialog,
+  type PhoneUploadBatch,
   type ReceivedPhonePhoto,
 } from "./ui/PhoneUploadDialog";
 export { PhoneUploadScreen } from "./ui/PhoneUploadScreen";

@@ -1,5 +1,5 @@
 export { ImageCropper } from "./ui/ImageCropper";
-export { cropImageToDataUrl } from "./ui/crop-image";
+export { cropImageToDataUrl, stackCroppedRegions } from "./ui/crop-image";
 export {
   DEFAULT_CROP_RECT,
   FULL_CROP_RECT,
@@ -12,3 +12,22 @@ export {
   parseImportProblemRequest,
   parseImportedProblem,
 } from "./domain/schema";
+export {
+  MISSING_CONTINUATION_MARK,
+  appendMissingRegions,
+  canStartSplitProblem,
+  findStartedProblem,
+  isCompleteSplitProblem,
+  mergeProblemWithPrevious,
+  orderPhotosForReading,
+  sortProblemsByQuestionNumber,
+  splitProblemAt,
+  wholeBatchPhotos,
+} from "./domain/split";
+export type {
+  BatchPhoto,
+  ProblemRegion,
+  SplitBatch,
+  SplitProblem,
+  StartedProblemProgress,
+} from "./domain/split";

@@ -5,9 +5,14 @@ import type {
   ProblemAsset,
   SocraticGuidance,
 } from "@/features/shared/domain";
+import type {
+  SplitProblem,
+  SplitProblemsRequest,
+} from "@/features/problem-import/server";
 
 export type TutorProvider = {
   importProblem: (request: ImportProblemRequest) => Promise<ProblemAsset>;
+  splitProblems: (request: SplitProblemsRequest) => Promise<SplitProblem[]>;
   guide: (request: GuideRequest) => Promise<SocraticGuidance>;
 };
 

@@ -18,14 +18,25 @@ import {
   type HandwritingCanvasHandle,
 } from "./HandwritingCanvas";
 import { FullscreenProblemPeek } from "./FullscreenProblemPeek";
-import { ImageCropper } from "@/features/problem-import";
+import {
+  ImageCropper,
+  MISSING_CONTINUATION_MARK,
+  appendMissingRegions,
+  findStartedProblem,
+  mergeProblemWithPrevious,
+  splitProblemAt,
+  stackCroppedRegions,
+  type SplitProblem,
+} from "@/features/problem-import";
 import { LearningCenter } from "@/features/learning-center";
 import {
   PhoneUploadDialog,
+  type PhoneUploadBatch,
   type ReceivedPhonePhoto,
 } from "@/features/phone-upload";
 import { SettingsModal } from "@/features/tutor-settings";
 import { cropImageToDataUrl } from "@/features/problem-import";
+import type { CropRect } from "@/features/shared/domain";
 import { formatTutorTurnText } from "../domain/prompts";
 import { parseAvailableModelsResponse } from "../domain/schema";
 import {
@@ -126,6 +137,26 @@ export function TutorWorkspace() {
   const [paperHint, setPaperHint] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [phoneUploadOpen, setPhoneUploadOpen] = useState(false);
+  const [phoneBatch, setPhoneBatch] = useState<PhoneUploadBatch | null>(null);
+  const [splitProblems, setSplitProblems] = useState<SplitProblem[] | null>(
+    null,
+  );
+  const [splitImages, setSplitImages] = useState<
+    Record<string, { imageDataUrl: string; mimeType: ImageMimeType }>
+  >({});
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [splitNotice, setSplitNotice] = useState<string | null>(null);
+  const [cropPhotoIndex, setCropPhotoIndex] = useState(0);
+  const [pendingRegions, setPendingRegions] = useState<
+    Array<{ photoId: string; imageDataUrl: string; cropRect: CropRect }>
+  >([]);
+  const [activeQuestionNumber, setActiveQuestionNumber] = useState<
+    number | null
+  >(null);
+  const [activeSplitProblemId, setActiveSplitProblemId] = useState<
+    string | null
+  >(null);
+  const [activeProblemIncomplete, setActiveProblemIncomplete] = useState(false);
   const [problemPeek, dispatchProblemPeek] = useReducer(
     problemPeekReducer,
     closedProblemPeek,
@@ -318,6 +349,7 @@ export function TutorWorkspace() {
     imageDataUrl: string,
     mimeType: ImageMimeType,
     sourceKind: ProblemSourceKind,
+    extractedTextOverride?: string,
   ) {
     dispatch({ type: "import_started", previewUrl: imageDataUrl, sourceKind });
 
@@ -344,17 +376,21 @@ export function TutorWorkspace() {
         dispatch({ type: "import_failed", error: problem.error });
         return;
       }
+      const importedProblem =
+        extractedTextOverride && extractedTextOverride.trim().length > 0
+          ? { ...problem.value, extractedText: extractedTextOverride.trim() }
+          : problem.value;
       const now = new Date().toISOString();
       const greetingTurn: TutorTurn = {
         id: crypto.randomUUID(),
         role: "tutor",
-        text: getPersonaOpeningGreeting(settings.persona, problem.value.topic),
+        text: getPersonaOpeningGreeting(settings.persona, importedProblem.topic),
         createdAt: now,
       };
       const nextSession: SavedProblemSession = {
         id: crypto.randomUUID(),
         sourceKind,
-        problem: problem.value,
+        problem: importedProblem,
         turns: [greetingTurn],
         outcome: "in_progress",
         createdAt: now,
@@ -366,6 +402,219 @@ export function TutorWorkspace() {
     } catch {
       dispatch({ type: "import_failed", error: "題目匯入失敗，請再試一次。" });
     }
+  }
+
+  async function rebuildSplitImages(
+    problems: SplitProblem[],
+    batch: PhoneUploadBatch,
+  ) {
+    const images: Record<
+      string,
+      { imageDataUrl: string; mimeType: ImageMimeType }
+    > = {};
+    for (const problem of problems) {
+      images[problem.id] = await joinSplitProblemForBatch(problem, batch);
+    }
+    setSplitImages(images);
+  }
+
+  async function joinSplitProblem(problem: SplitProblem) {
+    if (!phoneBatch) {
+      throw new Error("missing photo batch");
+    }
+    const regions = problem.regions.flatMap((region) => {
+      const photo = phoneBatch.photos.find((item) => item.id === region.photoId);
+      return photo
+        ? [{ imageDataUrl: photo.imageDataUrl, cropRect: region.rect }]
+        : [];
+    });
+    return stackCroppedRegions(regions);
+  }
+
+  async function splitPhoneBatch(batch: PhoneUploadBatch) {
+    setSplitBusy(true);
+    setSplitNotice(null);
+    try {
+      const response = await fetch("/api/problem/split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          photos: batch.photos.map((photo, index) => ({
+            id: photo.id,
+            mimeType: photo.mimeType,
+            imageDataUrl: photo.imageDataUrl,
+            uploadIndex: index,
+          })),
+        }),
+      });
+      const payload: unknown = await response.json();
+      if (!response.ok || !isRecord(payload) || !Array.isArray(payload.problems)) {
+        setSplitNotice("題目拆分失敗，請再試一次。");
+        return;
+      }
+      const problems = payload.problems as SplitProblem[];
+      const images: Record<
+        string,
+        { imageDataUrl: string; mimeType: ImageMimeType }
+      > = {};
+      for (const problem of problems) {
+        images[problem.id] = await joinSplitProblemForBatch(problem, batch);
+      }
+      setSplitImages(images);
+      setSplitProblems(problems);
+    } catch {
+      setSplitNotice("題目拆分失敗，請再試一次。");
+    } finally {
+      setSplitBusy(false);
+    }
+  }
+
+  async function joinSplitProblemForBatch(
+    problem: SplitProblem,
+    batch: PhoneUploadBatch,
+  ) {
+    const regions = problem.regions.flatMap((region) => {
+      const photo = batch.photos.find((item) => item.id === region.photoId);
+      return photo
+        ? [{ imageDataUrl: photo.imageDataUrl, cropRect: region.rect }]
+        : [];
+    });
+    return stackCroppedRegions(regions);
+  }
+
+  async function startSplitProblem(problem: SplitProblem) {
+    const image = splitImages[problem.id] ?? (await joinSplitProblem(problem));
+    setActiveQuestionNumber(problem.questionNumber);
+    setActiveSplitProblemId(problem.id);
+    setActiveProblemIncomplete(problem.completeness === "missing-continuation");
+    await importPreparedImage(
+      image.imageDataUrl,
+      image.mimeType,
+      "exam",
+      problem.extractedText,
+    );
+  }
+
+  async function finishJoinedCrop() {
+    if (state.view !== "cropping" || !phoneBatch) {
+      return;
+    }
+    const photo = phoneBatch.photos[cropPhotoIndex];
+    const regions = [
+      ...pendingRegions,
+      ...(photo
+        ? [
+            {
+              photoId: photo.id,
+              imageDataUrl: photo.imageDataUrl,
+              cropRect: state.draft.cropRect,
+            },
+          ]
+        : []),
+    ];
+    const joined = await stackCroppedRegions(
+      regions.map((region) => ({
+        imageDataUrl: region.imageDataUrl,
+        cropRect: region.cropRect,
+      })),
+    );
+    setPendingRegions([]);
+    await importPreparedImage(
+      joined.imageDataUrl,
+      joined.mimeType,
+      state.draft.sourceKind,
+    );
+  }
+
+  async function refreshPhoneBatch() {
+    if (!phoneBatch) {
+      return;
+    }
+    const response = await fetch(
+      `/api/phone-upload/sessions/${phoneBatch.sessionToken}?bytes=1`,
+    );
+    const payload: unknown = await response.json();
+    if (!response.ok || !isRecord(payload) || !Array.isArray(payload.photos)) {
+      return;
+    }
+    const photos = payload.photos.flatMap((photo) => {
+      if (
+        !isRecord(photo) ||
+        typeof photo.id !== "string" ||
+        typeof photo.imageDataUrl !== "string" ||
+        (photo.mimeType !== "image/png" &&
+          photo.mimeType !== "image/jpeg" &&
+          photo.mimeType !== "image/webp")
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: photo.id,
+          mimeType: photo.mimeType,
+          imageDataUrl: photo.imageDataUrl,
+        } satisfies ReceivedPhonePhoto,
+      ];
+    });
+    const nextBatch = { ...phoneBatch, photos };
+    setPhoneBatch(nextBatch);
+    if (splitProblems || activeSplitProblemId) {
+      await splitPhoneBatch(nextBatch);
+      if (activeSplitProblemId && state.view === "ready") {
+        const session = activeSession(state);
+        const updated = findStartedProblem(
+          (await splitProblemsFromBatch(nextBatch)) ?? [],
+          {
+            problemId: activeSplitProblemId,
+            questionNumber: activeQuestionNumber,
+            sessionId: session?.id ?? "",
+          },
+        );
+        if (session && updated) {
+          const started = splitProblems?.find(
+            (problem) => problem.id === activeSplitProblemId,
+          );
+          const merged = started
+            ? appendMissingRegions(started, updated)
+            : updated;
+          const image = await joinSplitProblemForBatch(merged, nextBatch);
+          dispatch({
+            type: "session_problem_updated",
+            sessionId: session.id,
+            problem: {
+              ...session.problem,
+              imageDataUrl: image.imageDataUrl,
+              mimeType: image.mimeType,
+              extractedText: merged.extractedText || session.problem.extractedText,
+            },
+          });
+          setActiveProblemIncomplete(
+            merged.completeness === "missing-continuation",
+          );
+          setActiveSplitProblemId(updated.id);
+        }
+      }
+    }
+  }
+
+  async function splitProblemsFromBatch(batch: PhoneUploadBatch) {
+    const response = await fetch("/api/problem/split", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        photos: batch.photos.map((photo, index) => ({
+          id: photo.id,
+          mimeType: photo.mimeType,
+          imageDataUrl: photo.imageDataUrl,
+          uploadIndex: index,
+        })),
+      }),
+    });
+    const payload: unknown = await response.json();
+    if (!response.ok || !isRecord(payload) || !Array.isArray(payload.problems)) {
+      return null;
+    }
+    return payload.problems as SplitProblem[];
   }
 
   async function confirmCrop(useFullImage: boolean) {
@@ -704,13 +953,70 @@ export function TutorWorkspace() {
       {phoneUploadOpen ? (
         <PhoneUploadDialog
           onClose={() => setPhoneUploadOpen(false)}
-          onPickPhoto={(photo: ReceivedPhonePhoto) => {
+          onPickPhoto={(photo: ReceivedPhonePhoto, batch: PhoneUploadBatch) => {
             setPhoneUploadOpen(false);
+            setPhoneBatch(batch);
+            setSplitProblems(null);
+            setPendingRegions([]);
+            const index = Math.max(
+              0,
+              batch.photos.findIndex((item) => item.id === photo.id),
+            );
+            setCropPhotoIndex(index);
             dispatch({
               type: "crop_started",
               imageDataUrl: photo.imageDataUrl,
               mimeType: photo.mimeType,
             });
+          }}
+          onAutoSplit={(batch: PhoneUploadBatch) => {
+            setPhoneUploadOpen(false);
+            setPhoneBatch(batch);
+            void splitPhoneBatch(batch);
+          }}
+        />
+      ) : null}
+
+      {phoneBatch && !phoneUploadOpen ? (
+        <div className="flex justify-end px-4 pt-3">
+          <button
+            type="button"
+            className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] px-4"
+            onClick={() => void refreshPhoneBatch()}
+          >
+            🔄 重新整理
+          </button>
+        </div>
+      ) : null}
+
+      {splitProblems && state.view !== "ready" && state.view !== "cropping" ? (
+        <SplitProblemList
+          problems={splitProblems}
+          images={splitImages}
+          notice={splitNotice}
+          busy={splitBusy}
+          onStart={(problem) => void startSplitProblem(problem)}
+          onMerge={(index) => {
+            setSplitProblems((current) => {
+              if (!current || !phoneBatch) {
+                return current;
+              }
+              const next = mergeProblemWithPrevious(current, index);
+              void rebuildSplitImages(next, phoneBatch);
+              return next;
+            });
+            setSplitNotice("已合併上一題");
+          }}
+          onSplit={(index) => {
+            setSplitProblems((current) => {
+              if (!current || !phoneBatch) {
+                return current;
+              }
+              const next = splitProblemAt(current, index);
+              void rebuildSplitImages(next, phoneBatch);
+              return next;
+            });
+            setSplitNotice("已拆開");
           }}
         />
       ) : null}
@@ -728,7 +1034,55 @@ export function TutorWorkspace() {
           }
           onConfirm={() => void confirmCrop(false)}
           onUseFullImage={() => void confirmCrop(true)}
-          onCancel={() => dispatch({ type: "crop_cancelled" })}
+          onCancel={() => {
+            setPendingRegions([]);
+            dispatch({ type: "crop_cancelled" });
+          }}
+          batchPhotos={phoneBatch?.photos}
+          selectedPhotoIndex={cropPhotoIndex}
+          pendingRegionCount={pendingRegions.length}
+          onSelectPhoto={
+            phoneBatch
+              ? (index) => {
+                  const photo = phoneBatch.photos[index];
+                  if (!photo) {
+                    return;
+                  }
+                  setCropPhotoIndex(index);
+                  dispatch({
+                    type: "crop_started",
+                    imageDataUrl: photo.imageDataUrl,
+                    mimeType: photo.mimeType,
+                  });
+                }
+              : undefined
+          }
+          onContinueCrop={
+            phoneBatch
+              ? () => {
+                  if (state.view !== "cropping" || !phoneBatch) {
+                    return;
+                  }
+                  const photo = phoneBatch.photos[cropPhotoIndex];
+                  if (!photo) {
+                    return;
+                  }
+                  setPendingRegions((current) => [
+                    ...current,
+                    {
+                      photoId: photo.id,
+                      imageDataUrl: photo.imageDataUrl,
+                      cropRect: state.draft.cropRect,
+                    },
+                  ]);
+                }
+              : undefined
+          }
+          onFinishJoined={
+            phoneBatch
+              ? () => void finishJoinedCrop()
+              : undefined
+          }
         />
       ) : null}
 
@@ -738,7 +1092,7 @@ export function TutorWorkspace() {
         </main>
       ) : null}
 
-      {state.view === "center" && state.sessions.length === 0 ? (
+      {state.view === "center" && state.sessions.length === 0 && !splitProblems ? (
         <main className="flex flex-1 items-center justify-center px-4 py-8">
           <div
             className="washi-upload w-full max-w-lg rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-6 py-8 text-center"
@@ -799,7 +1153,7 @@ export function TutorWorkspace() {
         </main>
       ) : null}
 
-      {state.view === "center" && state.sessions.length > 0 ? (
+      {state.view === "center" && state.sessions.length > 0 && !splitProblems ? (
         <LearningCenter
           sessions={state.sessions}
           filter={state.filter}
@@ -830,6 +1184,8 @@ export function TutorWorkspace() {
             problem={session.problem}
             open={problemOpen}
             onToggle={() => setProblemOpen((open) => !open)}
+            questionNumber={activeQuestionNumber}
+            incomplete={activeProblemIncomplete}
           />
           <div className="flex gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 md:hidden">
             <TabButton
@@ -1226,14 +1582,110 @@ function PhoneFullscreenLeading({
   );
 }
 
+function SplitProblemList({
+  problems,
+  images,
+  notice,
+  busy,
+  onStart,
+  onMerge,
+  onSplit,
+}: {
+  problems: SplitProblem[];
+  images: Record<string, { imageDataUrl: string; mimeType: ImageMimeType }>;
+  notice: string | null;
+  busy: boolean;
+  onStart: (problem: SplitProblem) => void;
+  onMerge: (index: number) => void;
+  onSplit: (index: number) => void;
+}) {
+  return (
+    <main className="flex flex-1 flex-col gap-4 overflow-auto px-4 py-4">
+      <h2 className="text-2xl font-medium">選擇要開始的題目</h2>
+      {busy ? <p>正在拆成單題…</p> : null}
+      {notice ? <p>{notice}</p> : null}
+      <ul className="grid gap-4" data-testid="split-problem-list">
+        {problems.map((problem, index) => (
+          <li
+            key={problem.id}
+            data-testid={
+              problem.questionNumber
+                ? `split-problem-${problem.questionNumber}`
+                : `split-problem-${problem.id}`
+            }
+            data-question-number={problem.questionNumber ?? ""}
+            className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4"
+          >
+            <p className="font-medium">
+              {problem.questionNumber
+                ? `第 ${problem.questionNumber} 題`
+                : "未編號題目"}
+            </p>
+            {problem.completeness === "missing-continuation" ? (
+              <p>{MISSING_CONTINUATION_MARK}</p>
+            ) : null}
+            {images[problem.id] ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={images[problem.id]!.imageDataUrl}
+                  alt={`第 ${problem.questionNumber ?? ""} 題`}
+                  data-testid={
+                    problem.questionNumber
+                      ? `split-problem-image-${problem.questionNumber}`
+                      : undefined
+                  }
+                  className="mt-2 max-h-56 w-auto max-w-full"
+                />
+              </>
+            ) : null}
+            <p className="mt-2 text-sm">{problem.extractedText}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center rounded-[6px] bg-[var(--accent)] px-4 text-white"
+                onClick={() => onStart(problem)}
+              >
+                開始這一題
+              </button>
+              {index > 0 ? (
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] px-4"
+                  onClick={() => onMerge(index)}
+                >
+                  合併上一題
+                </button>
+              ) : null}
+              {problem.regions.length > 1 ? (
+                <button
+                  type="button"
+                  className="inline-flex min-h-11 items-center rounded-[6px] border border-[var(--border)] px-4"
+                  onClick={() => onSplit(index)}
+                >
+                  拆開
+                </button>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}
+
 function ProblemBar({
   problem,
   open,
   onToggle,
+  questionNumber,
+  incomplete,
 }: {
   problem: ProblemAsset;
   open: boolean;
   onToggle: () => void;
+  questionNumber: number | null;
+  incomplete: boolean;
 }) {
   return (
     <div className="washi-bar border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2">
@@ -1245,6 +1697,12 @@ function ProblemBar({
         >
           {open ? "收合題目" : "展開題目"}
         </button>
+        {questionNumber !== null ? (
+          <p data-testid="active-question-number">{questionNumber}</p>
+        ) : null}
+        {incomplete ? (
+          <p data-testid="incomplete-problem-mark">{MISSING_CONTINUATION_MARK}</p>
+        ) : null}
         {open ? null : (
           <p
             className="min-w-0 flex-1 truncate text-sm text-[var(--ink)]"
@@ -1262,6 +1720,7 @@ function ProblemBar({
             width={960}
             height={540}
             unoptimized
+            data-testid="problem-image"
             className="mx-auto max-h-36 w-auto max-w-full rounded-[10px] border border-[var(--border)] object-contain md:max-h-72"
           />
           <p className="text-sm leading-6">

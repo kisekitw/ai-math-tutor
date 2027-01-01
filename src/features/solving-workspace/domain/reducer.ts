@@ -34,6 +34,11 @@ export type WorkspaceAction =
     }
   | { type: "import_failed"; error: string }
   | { type: "import_succeeded"; session: SavedProblemSession }
+  | {
+      type: "session_problem_updated";
+      sessionId: string;
+      problem: SavedProblemSession["problem"];
+    }
   | { type: "go_to_center" }
   | { type: "open_session"; sessionId: string }
   | { type: "delete_session"; sessionId: string }
@@ -129,6 +134,14 @@ export function workspaceReducer(
         filter: state.filter,
         activeSessionId: action.session.id,
         pending: false,
+      };
+    case "session_problem_updated":
+      return {
+        ...state,
+        sessions: updateSession(state.sessions, action.sessionId, (session) => ({
+          ...session,
+          problem: action.problem,
+        })),
       };
     case "go_to_center":
       return {

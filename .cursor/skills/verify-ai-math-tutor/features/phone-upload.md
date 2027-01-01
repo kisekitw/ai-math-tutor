@@ -30,7 +30,8 @@ Preconditions:
 - **Empty refresh.** Press `🔄 重新整理` before any upload. Confirm `還沒收到照片，傳好後再按一次`.
 - **Upload from phone.** Open the QR `data-upload-url` on the phone. Set one photo on `phone-camera-input`, or several on `phone-album-input`. Choose `傳到電腦`. Confirm `已傳到電腦 ✓，請回電腦按 🔄 重新整理`.
 - **Receive on desktop.** Confirm the computer still has no thumbnail. Press `🔄 重新整理`. `phone-received-photo-1` and later photos appear in send order.
-- **Crop.** Choose a received photo. Heading `框選這一題` appears.
+- **Choose.** After refresh, `自己框題` and `全部自動拆成單題` appear.
+- **Crop.** Choose a received photo or `自己框題`. Heading `框選這一題` appears. Other photos in the batch stay available.
 - **Close prompt.** Upload without refreshing, choose `關閉`, and confirm `還有 N 張照片沒收，要先收嗎？` with `收下來` and `不用，關閉`.
 - **Resume.** Upload without refreshing, reload `/` without `關閉`, choose `用手機拍照`, and confirm `上次還有 N 張照片沒收` with `收下來` and `不要，開新的 QR`.
 - **Expire.** Upload a photo, `POST /api/phone-upload/test/expire` with the session token, reopen the phone upload path, and confirm the expired Traditional Chinese message. Press `🔄 重新整理` on the computer and confirm the earlier photo still appears. Choose `重新產生 QR` and confirm a new short code.
