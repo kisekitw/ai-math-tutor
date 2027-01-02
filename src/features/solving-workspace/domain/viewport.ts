@@ -2,7 +2,7 @@ export const SHEET_WIDTH = 720;
 export const SHEET_HEIGHT = 960;
 export const MIN_SCALE = 0.5;
 export const MAX_SCALE = 4;
-export const PALM_CONTACT_PX = 40;
+export const PALM_CONTACT_PX = 140;
 
 export type Point = { x: number; y: number };
 

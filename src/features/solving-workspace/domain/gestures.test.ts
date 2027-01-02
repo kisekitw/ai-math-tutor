@@ -11,8 +11,15 @@ describe("classifyPointer", () => {
     expect(classifyPointer("pen", 1, 1)).toBe("pen");
     expect(classifyPointer("mouse", 1, 1)).toBe("mouse");
     expect(classifyPointer("touch", 12, 12)).toBe("touch");
-    expect(classifyPointer("touch", 40, 12)).toBe("palm");
-    expect(classifyPointer("touch", 12, 48)).toBe("palm");
+    expect(classifyPointer("touch", 140, 12)).toBe("palm");
+    expect(classifyPointer("touch", 12, 160)).toBe("palm");
+  });
+
+  test("treats an iPhone finger contact as touch", () => {
+    expect(classifyPointer("touch", 41.8, 41.8)).toBe("touch");
+    expect(classifyPointer("touch", 50, 50)).toBe("touch");
+    expect(classifyPointer("touch", 83.6, 83.6)).toBe("touch");
+    expect(classifyPointer("touch", 104.5, 104.5)).toBe("touch");
   });
 });
 

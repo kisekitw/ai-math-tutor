@@ -377,7 +377,7 @@ When("學生用手掌觸碰計算紙", async ({ page }) => {
     41,
     { x: box.x + 60, y: box.y + 70 },
     { x: box.x + 150, y: box.y + 110 },
-    { width: 48, height: 48 },
+    { width: 160, height: 160 },
   );
 });
 

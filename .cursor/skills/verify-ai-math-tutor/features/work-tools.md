@@ -44,4 +44,4 @@ Preconditions:
 - Page pills use `aria-label` `第 N 頁計算紙`. The add button uses `新增計算紙頁`. Fullscreen uses `全螢幕` and `返回`.
 - On a 390×844 screen, keep the page bar, timer, answer input, and `送出算式給老師` on screen with no horizontal overflow.
 - Only pages with ink are sent as canvas snapshots. Those snapshots are rendered from sheet coordinates, not from the current zoom window.
-- Gesture checks may dispatch pointer events. Palm rejection uses a touch whose contact width or height is at least 40px.
+- Gesture checks may dispatch pointer events. Palm rejection uses a touch whose contact width or height is at least 140px. iPhone finger contacts commonly report width and height from about 21px to 105px.
