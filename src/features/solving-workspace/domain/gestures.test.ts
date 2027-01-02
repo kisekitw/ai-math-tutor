@@ -14,6 +14,12 @@ describe("classifyPointer", () => {
     expect(classifyPointer("touch", 40, 12)).toBe("palm");
     expect(classifyPointer("touch", 12, 48)).toBe("palm");
   });
+
+  test("treats an iPhone finger contact as touch", () => {
+    expect(classifyPointer("touch", 41.8, 41.8)).toBe("touch");
+    expect(classifyPointer("touch", 50, 50)).toBe("touch");
+    expect(classifyPointer("touch", 83.6, 83.6)).toBe("touch");
+  });
 });
 
 describe("routePointer", () => {
